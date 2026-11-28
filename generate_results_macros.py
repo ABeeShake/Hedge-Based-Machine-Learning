@@ -55,7 +55,7 @@ MACRO_PREFIXES = ("RMSE", "MaxAE", "AbsRMSE", "Oracle", "CEG", "Wilcoxon", "Ttes
                   "Baseline", "Vol[A-Z]", "Timing", "NWeinstock", "NCgmacros", "NCGMacros", "NConfigs", "NTotalParticipants",
                   "NParticipantConfigs", "NSecondarySubset", "NMinScored", "NExcluded", "Ablation", "GammaSens", "NExpertsWinning",
                   "TopWinner", "SecondWinner", "Pop[A-Z]", "Cadence", "Grid", "Weight", "PoolSeven", "PoolMech", "Clipped", "Hypo",
-                  "Regime", "Seed", "HodgesLehmann", "TOST", "Equiv", "Cmp", "TW", "WeightedRMSE", "PooledRMSE", "Env", "Ext", "Val", "LossVar")
+                  "Regime", "Seed", "HodgesLehmann", "TOST", "Equiv", "Cmp", "TW", "WeightedRMSE", "PooledRMSE", "Env", "Ext", "Val", "LossVar", "Rep")
 
 
 def clean_name(name):
@@ -1371,6 +1371,261 @@ def generate_macros(strict=False, quiet=False):
         ]
         with open(os.path.join(TABLES_DIR, "table_external_validation.tex"), "w", encoding="utf-8") as f:
             f.write("\n".join(ext_lines) + "\n")
+
+    # ------------------------------------------------------------------------------------------------
+    # Pre-registered T1D replication (reviews/preregistration_T1D_replication.md): AZT1D, OhioT1DM,
+    # BrisT1D (primary), pooled analysis P2, and the BrisT1D 15-minute sensitivity stratum S1.
+    # Only pre-registered outputs are read: the exploratory variant columns written as a side effect
+    # by evaluate_external_cohort.py (interleaved, sub-pools, FTL, Uniform) are deliberately ignored.
+    # ------------------------------------------------------------------------------------------------
+    M.section("Pre-registered T1D replication (AZT1D, OhioT1DM, BrisT1D, pooled, BrisT1D 15-min)")
+    REP_COHORTS = (("azt1d", "AZT", "AZT1D"), ("ohiot1dm", "Ohio", "OhioT1DM"),
+                   ("brist1d", "Bris", "BrisT1D"), ("brist1d_15min", "BrisFifteen", "BrisT1D 15-min"))
+    rep_far_word = {0.25: "TwentyFive", 0.35: "ThirtyFive", 0.45: "FortyFive", 0.55: "FiftyFive",
+                    0.65: "SixtyFive", 0.75: "SeventyFive", 0.85: "EightyFive", 1.0: "Hundred"}
+    rep_warn_word = {0: "Zero", 10: "Ten", 15: "Fifteen", 20: "Twenty"}
+    rep_ctx_order = {"6": 0, "12": 1, "24": 2, "full": 3}
+    hz_disp = {"ThirtyMin": "0.5", "TwoHour": "2", "FiveHour": "5"}
+
+    def _rep_verdict(r):
+        """Pre-registered verdict order: equivalent, HBML worse, HBML better, inconclusive."""
+        if str(r.get("equiv_boot", "")).strip().lower() == "true":
+            return "Equivalent"
+        lo, hi = to_float(r.get("ci95_mean_low", "")), to_float(r.get("ci95_mean_high", ""))
+        if hi is not None and hi < 0:
+            return "HBML worse"
+        if lo is not None and lo > 0:
+            return "HBML better"
+        return "Inconclusive"
+
+    def _sgn(v, nd=2):
+        return f"{v:+.{nd}f}" if v is not None else None
+
+    def _rep_stats_macros(prefix, rows, tex_rows, disp, descriptive=False):
+        """Macros (and table rows) for one cohort's (or the pooled) best-expert statistics."""
+        rows = sorted(rows, key=lambda r: (float(r["horizon"]), rep_ctx_order[str(r["context"]).strip()]))
+        counts = {"Equivalent": 0, "HBML worse": 0, "HBML better": 0, "Inconclusive": 0}
+        by_hz = {}
+        n_sig_better = n_sig_worse = 0
+        for r in rows:
+            hz_k = horizon_label(r["horizon"])
+            ctx_raw = str(r["context"]).strip().lower()
+            key = f"{prefix}{hz_k}{CTX_NAME[ctx_raw]}"
+            d = to_float(r.get("paired_diff_mean", ""))
+            lo, hi = to_float(r.get("ci95_mean_low", "")), to_float(r.get("ci95_mean_high", ""))
+            tlo, thi = to_float(r.get("tost_boot_ci90_low", "")), to_float(r.get("tost_boot_ci90_high", ""))
+            tp, pbh = to_float(r.get("tost_boot_p", "")), to_float(r.get("wilcoxon_p_bh", ""))
+            v = _rep_verdict(r)
+            if not descriptive:
+                counts[v] += 1
+            M.num(f"Rep{key}HBML", to_float(r.get("hbml_mean", "")), 2)
+            M.num(f"Rep{key}Best", to_float(r.get("expert_mean", "")), 2)
+            M.add(f"Rep{key}Diff", _sgn(d))
+            M.add(f"Rep{key}DiffLow", _sgn(lo))
+            M.add(f"Rep{key}DiffHigh", _sgn(hi))
+            M.add(f"Rep{key}TOSTLow", _sgn(tlo))
+            M.add(f"Rep{key}TOSTHigh", _sgn(thi))
+            M.add(f"Rep{key}TOSTP", tex_p(tp))
+            M.add(f"Rep{key}WilcoxonPBH", tex_p(pbh))
+            M.add(f"Rep{key}NImproved", r.get("n_improved", ""))
+            M.add(f"Rep{key}NWorse", r.get("n_worse", ""))
+            if pbh is not None and pbh < 0.05 and d is not None:
+                if d > 0:
+                    n_sig_better += 1
+                elif d < 0:
+                    n_sig_worse += 1
+            by_hz.setdefault(hz_k, []).append((d, int(float(r.get("n_improved", 0) or 0)), lo, hi))
+            if tex_rows is not None:
+                exp = r.get("expert", r.get("_best", ""))
+                tex_rows.append(
+                    f"{disp} & {r['horizon'].replace('.0', '') if r['horizon'] != '0.5' else '0.5'} & {ctx_raw} & "
+                    f"{r.get('n_participants', '')} & {float(r['hbml_mean']):.2f} & {exp} ({float(r['expert_mean']):.2f}) & "
+                    f"{d:+.2f} [{lo:+.2f}, {hi:+.2f}] & "
+                    + (f"[{tlo:+.2f}, {thi:+.2f}]" if tlo is not None else "---") + " & "
+                    f"{tex_p(pbh) or '---'} & {tex_p(tp) if tp is not None else '---'} & {'descriptive' if descriptive else v} \\\\"
+                )
+        for hz_k, vals in by_hz.items():
+            ds_ = [x[0] for x in vals if x[0] is not None]
+            ni = [x[1] for x in vals]
+            if ds_:
+                M.add(f"Rep{prefix}{hz_k}DiffMin", _sgn(min(ds_)))
+                M.add(f"Rep{prefix}{hz_k}DiffMax", _sgn(max(ds_)))
+            M.add(f"Rep{prefix}{hz_k}NImprovedMin", min(ni))
+            M.add(f"Rep{prefix}{hz_k}NImprovedMax", max(ni))
+            M.add(f"Rep{prefix}{hz_k}NCIAboveZero", sum(1 for x in vals if x[2] is not None and x[2] > 0))
+            M.add(f"Rep{prefix}{hz_k}NCIBelowZero", sum(1 for x in vals if x[3] is not None and x[3] < 0))
+        M.add(f"Rep{prefix}NConfigs", len(rows))
+        if descriptive:
+            return
+        M.add(f"Rep{prefix}NEquiv", counts["Equivalent"])
+        M.add(f"Rep{prefix}NBetter", counts["HBML better"])
+        M.add(f"Rep{prefix}NWorseVerdict", counts["HBML worse"])
+        M.add(f"Rep{prefix}NInconclusive", counts["Inconclusive"])
+        M.add(f"Rep{prefix}NSigBHBetter", n_sig_better)
+        M.add(f"Rep{prefix}NSigBHWorse", n_sig_worse)
+        tps = [to_float(r.get("tost_boot_p", "")) for r in rows]
+        tps = [p for p in tps if p is not None]
+        if tps:
+            M.add(f"Rep{prefix}TOSTPMax", tex_p(max(tps)))
+
+    rep_tex = []
+    rep_tex_fifteen = []
+    rep_hypo_tex = []
+    for ds_raw, ds_k, ds_disp in REP_COHORTS:
+        st_rows = _read_abs_csv(f"external_results/{ds_raw}/statistical_tests_best_expert.csv")
+        if not st_rows:
+            continue
+        ns = sorted({int(float(r["n_participants"])) for r in st_rows})
+        M.add(f"RepN{ds_k}", ns[-1])
+        if len(ns) > 1:
+            M.add(f"RepN{ds_k}Min", ns[0])
+        _rep_stats_macros(ds_k, st_rows, rep_tex_fifteen if ds_k == "BrisFifteen" else rep_tex, ds_disp,
+                          descriptive=(ds_k == "BrisFifteen"))
+
+        man_rows = _read_abs_csv(f"{ds_raw}/{ds_raw}_manifest.csv")
+        if man_rows:
+            sp = [float(m["span_days"]) for m in man_rows]
+            M.num(f"RepSpanDaysMin{ds_k}", min(sp), 0)
+            M.num(f"RepSpanDaysMax{ds_k}", max(sp), 0)
+            M.num(f"RepSpanDaysMedian{ds_k}", sorted(sp)[len(sp) // 2], 0)
+            M.add(f"RepNRaw{ds_k}", len(man_rows))
+            M.add(f"RepNClippedHighMax{ds_k}", max(int(m["n_clipped_high"]) for m in man_rows))
+            M.add(f"RepNClippedLowMax{ds_k}", max(int(m["n_clipped_low"]) for m in man_rows))
+
+        for r in _read_abs_csv(f"external_results/{ds_raw}/clinical_hypo.csv"):
+            hz_k = horizon_label(r["horizon"])
+            m_k = clean_name(r["model"])
+            M.add(f"RepHypoEpisodes{ds_k}{hz_k}", r.get("n_episodes", ""))
+            M.add(f"RepHypoParticipantsWithEpisodes{ds_k}{hz_k}", r.get("n_participants_with_episodes", ""))
+            M.num(f"RepHypoEpSens{m_k}{ds_k}{hz_k}", to_float(r.get("episode_sensitivity_pct", "")), 1)
+            M.num(f"RepHypoFarCalDay{m_k}{ds_k}{hz_k}", to_float(r.get("false_alerts_per_calendar_day", "")), 2)
+            M.num(f"RepParkesAB{m_k}{ds_k}{hz_k}", to_float(r.get("parkes_ab_pct", "")), 1)
+
+        mfar = _read_abs_csv(f"external_results/{ds_raw}/clinical_hypo_matched_far.csv")
+        agg_cmp = {}
+        cells = {}
+        for r in mfar:
+            far = round(float(r["false_alerts_per_day"]), 2)
+            w = int(float(r["min_warning_min"]))
+            if far not in rep_far_word or w not in rep_warn_word:
+                continue
+            key = f"{ds_k}{clean_name(r['model'])}Warn{rep_warn_word[w]}Far{rep_far_word[far]}"
+            sens = to_float(r.get("sensitivity_pct", ""))
+            M.num(f"RepMatchedSens{key}", sens, 1)
+            d = to_float(r.get("diff_vs_reference_pp", ""))
+            lo, hi = to_float(r.get("diff_ci95_low", "")), to_float(r.get("diff_ci95_high", ""))
+            M.add(f"RepMatchedDiff{key}", _sgn(d, 1))
+            M.add(f"RepMatchedDiffLow{key}", _sgn(lo, 1))
+            M.add(f"RepMatchedDiffHigh{key}", _sgn(hi, 1))
+            cells[(w, far, r["model"])] = (sens, d, lo, hi)
+            if r["model"] in ("BestExpert", "Persistence") and d is not None:
+                agg_cmp.setdefault((r["model"], w), []).append((far, d, lo, hi))
+        for (model, w), vals in agg_cmp.items():
+            k = f"{ds_k}{model}Warn{rep_warn_word[w]}"
+            M.add(f"RepMatchedNRates{k}", len(vals))
+            M.add(f"RepMatchedNSigBetter{k}", sum(1 for v in vals if v[2] is not None and v[2] > 0))
+            M.add(f"RepMatchedNSigWorse{k}", sum(1 for v in vals if v[3] is not None and v[3] < 0))
+            sig_b = [v[1] for v in vals if v[2] is not None and v[2] > 0]
+            sig_w = [v[1] for v in vals if v[3] is not None and v[3] < 0]
+            if sig_b:
+                M.add(f"RepMatchedSigBetterMin{k}", _sgn(min(sig_b), 1))
+                M.add(f"RepMatchedSigBetterMax{k}", _sgn(max(sig_b), 1))
+                M.num(f"RepMatchedSigBetterFarMin{k}", min(v[0] for v in vals if v[2] is not None and v[2] > 0), 2)
+            if sig_w:
+                M.add(f"RepMatchedSigWorseMin{k}", _sgn(max(sig_w), 1))
+                M.add(f"RepMatchedSigWorseMax{k}", _sgn(min(sig_w), 1))
+        if ds_k != "BrisFifteen":
+            for w in (0, 15):
+                for far in sorted(rep_far_word):
+                    hb = cells.get((w, far, "HBML"))
+                    if not hb or hb[0] is None:
+                        continue
+
+                    def _c(m):
+                        c = cells.get((w, far, m))
+                        if not c or c[0] is None:
+                            return "---"
+                        if c[1] is None:
+                            return f"{c[0]:.1f}"
+                        return f"{c[0]:.1f} ({c[1]:+.1f} [{c[2]:+.1f}, {c[3]:+.1f}])"
+                    rep_hypo_tex.append(f"{ds_disp} & {w} & {far:.2f} & {hb[0]:.1f} & {_c('BestExpert')} & {_c('Persistence')} \\\\")
+
+    pooled = _read_abs_csv("external_results/pooled_t1d/pooled_statistical_tests.csv")
+    if pooled:
+        M.add("RepNPooled", max(int(float(r["n_participants"])) for r in pooled))
+        for r in pooled:
+            bests = sorted({v for k, v in r.items() if k.startswith("best_expert_")})
+            r["expert"] = "/".join(bests)
+        _rep_stats_macros("Pooled", pooled, rep_tex, "Pooled")
+
+    rep_head = [
+        r"\begin{table}[htbp]",
+        r"\centering",
+        r"\scriptsize",
+        r"\setlength{\tabcolsep}{2.2pt}",
+        r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}} lcccccccccl}",
+        r"\toprule",
+        r"Cohort & \shortstack{Hor.\\(h)} & Ctx & $N$ & \texttt{HBML} & \shortstack{Best expert\\(RMSE)} & \shortstack{$\Delta$\\{[95\% BCa CI]}} & \shortstack{90\% TOST\\interval} & $p_{\mathrm{BH}}$ & \shortstack{$p_{\mathrm{TOST}}$\\($\pm 1.0$)} & Verdict \\",
+        r"\midrule",
+    ]
+
+    def _rep_body(rows):
+        out, prev = [], None
+        for ln in rows:
+            cur = ln.split("&", 1)[0].strip()
+            if prev is not None and cur != prev:
+                out.append(r"\midrule")
+            prev = cur
+            out.append(ln)
+        return out
+
+    if rep_tex:
+        lines = rep_head + _rep_body(rep_tex) + [
+            r"\bottomrule",
+            r"\end{tabular*}",
+            r"\caption{\textbf{Pre-registered T1D replication: accuracy and equivalence of locked \texttt{HBML-SFH-Sqrt} against the best single expert.} "
+            r"Cohort-mean RMSE (mg/dL); best expert = lowest cohort-mean RMSE in that configuration, chosen in hindsight (for Pooled, the best expert of each participant's own cohort). "
+            r"$\Delta = \text{RMSE}_{\text{best}} - \text{RMSE}_{\text{HBML}}$ (positive favors HBML) with BCa 95\% CI and the 90\% participant-bootstrap interval of the primary TOST ($\pm 1.0$~mg/dL; 10{,}000 resamples). "
+            r"$p_{\mathrm{BH}}$: two-sided Wilcoxon, Benjamini--Hochberg adjusted within each cohort (across the 12 pooled tests for Pooled). "
+            r"Verdicts follow the pre-registered order: equivalent if $p_{\mathrm{TOST}} < 0.05$; otherwise HBML worse or better if the 95\% CI lies entirely below or above 0; otherwise inconclusive.}",
+            r"\label{tab:t1d_replication}",
+            r"\end{table}",
+        ]
+        with open(os.path.join(TABLES_DIR, "table_t1d_replication.tex"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    if rep_tex_fifteen:
+        lines = [l for l in rep_head] + _rep_body(rep_tex_fifteen) + [
+            r"\bottomrule",
+            r"\end{tabular*}",
+            r"\caption{\textbf{Pre-registered sensitivity analysis S1: BrisT1D participants with 15-minute sampling ($N=\RepNBrisFifteen$; FreeStyle Libre~2, one also using Dexcom G6), run through the unchanged 5-minute engine.} "
+            r"Columns as in Supplementary Table~\ref{tab:t1d_replication}. With fewer than six participants the bootstrap TOST is not computed, so this stratum is descriptive and is not pooled with the primary cohorts.}",
+            r"\label{tab:t1d_replication_fifteen}",
+            r"\end{table}",
+        ]
+        with open(os.path.join(TABLES_DIR, "table_t1d_replication_fifteen.tex"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    if rep_hypo_tex:
+        lines = [
+            r"\begin{table}[htbp]",
+            r"\centering",
+            r"\scriptsize",
+            r"\setlength{\tabcolsep}{3pt}",
+            r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}} lccccc}",
+            r"\toprule",
+            r"Cohort & \shortstack{Min.\ warning\\(min)} & \shortstack{False alerts\\per scored day} & \shortstack{\texttt{HBML}\\sens.\ (\%)} & \shortstack{Best expert sens.\ (\%)\\(HBML $-$ expert, pp [95\% CI])} & \shortstack{Persistence sens.\ (\%)\\(HBML $-$ persistence, pp [95\% CI])} \\",
+            r"\midrule",
+        ] + _rep_body(rep_hypo_tex) + [
+            r"\bottomrule",
+            r"\end{tabular*}",
+            r"\caption{\textbf{Pre-registered T1D replication: 30-minute pre-onset hypoglycemia sensitivity at matched false-alert rates (full history).} "
+            r"Each detector was swept over alert thresholds of 70--90~mg/dL and interpolated to each false-alert rate (no extrapolation; ``---'' where a detector's swept range does not reach that rate). "
+            r"Differences are HBML minus comparator (positive favors HBML) with participant-clustered bootstrap 95\% CIs (2{,}000 resamples). "
+            r"Thresholds were swept on the evaluation episodes, so these comparisons are descriptive.}",
+            r"\label{tab:t1d_replication_hypo}",
+            r"\end{table}",
+        ]
+        with open(os.path.join(TABLES_DIR, "table_t1d_replication_hypo.tex"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
 
     M.section("Validation audits: neural fit windows, cohort sensitivity, and gap-burden tertiles")
     fit_rows = _read_abs_csv("validation_results/validation_fit_windows.csv")

@@ -154,3 +154,4 @@ The locked `evaluate_external_cohort.py` still writes some variant results as a 
 Each deviation from this plan will be listed here with its date and reason, and in the manuscript's Analysis Decisions.
 
 - None as of registration.
+- **28 November 2026 — plan file committed after the results.** `reviews/` is excluded by `.gitignore`, so this file was not committed when it was written (last edited 27 November 2026, 15:09 PST). The code implementing the plan, including the verdict rule in `pool_external_cohorts.py`, was committed in `5c1c6cf` (27 November 2026, 15:20 PST), before any forecasts were run; the results were committed in `d3ec1b1` (28 November 2026, 10:41 PST); this file was force-added in `893f0c3` (28 November 2026, 10:47 PST). The plan text was not changed between writing and committing. Reported in the manuscript's Analysis Decisions (item 8).

@@ -8,6 +8,7 @@ Reads verified CSV outputs from:
 
 Writes standalone pgfplots TeX sources compiled with pdflatex to:
   - overleaf/images/main/fig_external_validation.pdf
+  - overleaf/images/main/fig_t1d_replication.pdf
   - overleaf/images/main/fig_mechanism_context.pdf
   - overleaf/images/main/fig_validation_robustness.pdf
 """
@@ -422,8 +423,143 @@ def build_validation_robustness_fig():
     compile_tex_pdf(tex, os.path.join(OUT_DIR, "fig_validation_robustness.pdf"))
 
 
+
+def build_t1d_replication_fig():
+    """Pre-registered T1D replication: (a) full-history paired RMSE differences per cohort and pooled;
+    (b) 30-min matched-false-alert-rate sensitivity differences at 0.65 alerts/day."""
+    cohorts = [("azt1d", "AZT1D"), ("ohiot1dm", "OhioT1DM"), ("brist1d", "BrisT1D")]
+    stats = {}
+    for ds, _ in cohorts:
+        for r in read_csv(f"external_results/{ds}/statistical_tests_best_expert.csv"):
+            if r["context"] == "full":
+                stats[(ds, float(r["horizon"]))] = r
+    for r in read_csv("external_results/pooled_t1d/pooled_statistical_tests.csv"):
+        if r["context"] == "full":
+            stats[("pooled", float(r["horizon"]))] = r
+    groups = [(0.5, "30 min"), (2.0, "2 h"), (5.0, "5 h")]
+    rows = []
+    for hz, hz_lbl in groups:
+        for ds, disp in cohorts + [("pooled", "Pooled")]:
+            r = stats[(ds, hz)]
+            n = r.get("n_participants", "")
+            lbl = (r"\textbf{" + f"{hz_lbl} pooled" + r"}" if ds == "pooled" else f"{hz_lbl} {disp}") + f" ($N={n}$)"
+            rows.append((lbl, ds == "pooled", r))
+    n_rows = len(rows)
+    bars95, bars90, pts_sig, pts_ns, pts_pool = [], [], [], [], []
+    labels = []
+    for idx, (lbl, is_pool, r) in enumerate(rows):
+        y = n_rows - idx
+        labels.append("{" + lbl + "}")
+        m = float(r["paired_diff_mean"])
+        lo95, hi95 = float(r["ci95_mean_low"]), float(r["ci95_mean_high"])
+        lo90, hi90 = float(r["tost_boot_ci90_low"]), float(r["tost_boot_ci90_high"])
+        col = "hbmlred" if is_pool else "hbmlblue"
+        bars95.append(rf"\draw[{col}!70, line width=0.8pt] (axis cs:{lo95:.4f},{y}) -- (axis cs:{hi95:.4f},{y});")
+        bars90.append(rf"\draw[{col}, line width=2.4pt] (axis cs:{lo90:.4f},{y}) -- (axis cs:{hi90:.4f},{y});")
+        if is_pool:
+            pts_pool.append(f"({m:.4f},{y})")
+        elif float(r["wilcoxon_p_bh"]) < 0.05:
+            pts_sig.append(f"({m:.4f},{y})")
+        else:
+            pts_ns.append(f"({m:.4f},{y})")
+    seps = "\n".join(rf"\draw[black!20, line width=0.4pt] (axis cs:-1.35,{y + 0.5}) -- (axis cs:1.65,{y + 0.5});"
+                     for y in (4, 8))
+    n_eq = sum(1 for r in read_csv("external_results/pooled_t1d/pooled_statistical_tests.csv") if r["verdict"] == "equivalent")
+    n_cfg = len(read_csv("external_results/pooled_t1d/pooled_statistical_tests.csv"))
+
+    # (b) matched-FAR differences at 0.65 false alerts / scored day
+    far_ref = 0.65
+    b_rows = []
+    for ds, disp in cohorts:
+        mf = read_csv(f"external_results/{ds}/clinical_hypo_matched_far.csv")
+        for w in (0, 15):
+            vals = {}
+            for r in mf:
+                if int(float(r["min_warning_min"])) == w and abs(float(r["false_alerts_per_day"]) - far_ref) < 1e-6 \
+                        and r["model"] in ("BestExpert", "Persistence") and r["diff_vs_reference_pp"] not in ("", "nan"):
+                    vals[r["model"]] = (float(r["diff_vs_reference_pp"]), float(r["diff_ci95_low"]), float(r["diff_ci95_high"]))
+            b_rows.append((f"{disp}, " + ("any" if w == 0 else r"$\ge 15$ min"), vals))
+    nb = len(b_rows)
+    b_draw, b_be, b_pe = [], [], []
+    b_labels = []
+    for idx, (lbl, vals) in enumerate(b_rows):
+        y = nb - idx
+        b_labels.append("{" + lbl + "}")
+        for model, dy, col, store in (("BestExpert", 0.16, "hbmlgreen", b_be), ("Persistence", -0.16, "hbmlgrey", b_pe)):
+            if model in vals:
+                d, lo, hi = vals[model]
+                b_draw.append(rf"\draw[{col}, line width=1.1pt] (axis cs:{lo:.3f},{y + dy}) -- (axis cs:{hi:.3f},{y + dy});")
+                store.append(f"({d:.3f},{y + dy})")
+    b_seps = "\n".join(rf"\draw[black!20, line width=0.4pt] (axis cs:-30,{y + 0.5}) -- (axis cs:36,{y + 0.5});" for y in (2, 4))
+
+    tex = COMMON_PREAMBLE + r"""\usepackage[paperwidth=18.4cm,paperheight=8.4cm,margin=0.2cm]{geometry}
+\begin{document}
+\noindent\begin{tikzpicture}
+\begin{axis}[
+    name=axA,
+    at={(0cm,0cm)},
+    width=7.6cm, height=7.0cm,
+    xmin=-1.35, xmax=1.65,
+    ymin=0.4, ymax=""" + f"{n_rows + 0.6}" + r""",
+    xlabel={$\text{RMSE}_{\text{best}} - \text{RMSE}_{\text{HBML}}$ (mg/dL)},
+    xlabel style={font=\scriptsize},
+    ytick={""" + ",".join(str(i) for i in range(1, n_rows + 1)) + r"""},
+    yticklabels={""" + ",".join(reversed(labels)) + r"""},
+    yticklabel style={font=\scriptsize},
+    xtick={-1.0,-0.5,0,0.5,1.0,1.5},
+    xticklabel style={font=\scriptsize},
+    title={\textbf{(a)} RMSE vs the best single expert (full history)},
+    title style={font=\footnotesize, anchor=south, yshift=8pt},
+    clip=false,
+    axis lines=box,
+]
+\fill[hbmlgreen!12] (axis cs:-1.0,0.4) rectangle (axis cs:1.0,""" + f"{n_rows + 0.6}" + r""");
+\draw[hbmlgreen!70!black, densely dashed, line width=0.6pt] (axis cs:-1.0,0.4) -- (axis cs:-1.0,""" + f"{n_rows + 0.6}" + r""");
+\draw[hbmlgreen!70!black, densely dashed, line width=0.6pt] (axis cs:1.0,0.4) -- (axis cs:1.0,""" + f"{n_rows + 0.6}" + r""");
+\draw[black!55, dashed, line width=0.6pt] (axis cs:0.0,0.4) -- (axis cs:0.0,""" + f"{n_rows + 0.6}" + r""");
+""" + seps + "\n" + "\n".join(bars95) + "\n" + "\n".join(bars90) + r"""
+\addplot[only marks, mark=*, mark size=2.0pt, color=hbmlblue, fill=hbmlblue] coordinates {""" + " ".join(pts_sig) + r"""};
+\addplot[only marks, mark=*, mark size=2.0pt, draw=hbmlblue, fill=white, line width=0.8pt] coordinates {""" + " ".join(pts_ns) + r"""};
+\addplot[only marks, mark=diamond*, mark size=3.0pt, color=hbmlred, fill=hbmlred] coordinates {""" + " ".join(pts_pool) + r"""};
+\node[anchor=south east, font=\tiny, color=hbmlblue!80!black] at (axis cs:-0.05,""" + f"{n_rows + 0.62}" + r""") {HBML trails $\leftarrow$};
+\node[anchor=south west, font=\tiny, color=hbmlblue!80!black] at (axis cs:0.05,""" + f"{n_rows + 0.62}" + r""") {$\rightarrow$ HBML better};
+\end{axis}
+
+\begin{axis}[
+    name=axB,
+    at={(axA.south east)}, xshift=2.75cm,
+    width=5.9cm, height=7.0cm,
+    xmin=-30, xmax=36,
+    ymin=0.4, ymax=""" + f"{nb + 0.6}" + r""",
+    xlabel={HBML $-$ comparator sensitivity (pp)},
+    xlabel style={font=\scriptsize},
+    ytick={""" + ",".join(str(i) for i in range(1, nb + 1)) + r"""},
+    yticklabels={""" + ",".join(reversed(b_labels)) + r"""},
+    yticklabel style={font=\scriptsize},
+    xtick={-20,-10,0,10,20,30},
+    xticklabel style={font=\scriptsize},
+    legend style={font=\tiny, draw=black!25, fill=white, fill opacity=0.92, text opacity=1, at={(0.02,0.98)}, anchor=north west, cells={anchor=west}},
+    title={\textbf{(b)} 30-min alerts at 0.65 false alerts/day},
+    title style={font=\footnotesize, anchor=south, yshift=8pt},
+    clip=false,
+    axis lines=box,
+]
+\draw[black!55, dashed, line width=0.6pt] (axis cs:0,0.4) -- (axis cs:0,""" + f"{nb + 0.6}" + r""");
+""" + b_seps + "\n" + "\n".join(b_draw) + r"""
+\addplot[only marks, mark=square*, mark size=1.9pt, color=hbmlgreen] coordinates {""" + " ".join(b_be) + r"""};
+\addlegendentry{vs best expert}
+\addplot[only marks, mark=triangle*, mark size=2.3pt, color=hbmlgrey] coordinates {""" + " ".join(b_pe) + r"""};
+\addlegendentry{vs persistence}
+\end{axis}
+\end{tikzpicture}
+\end{document}
+"""
+    compile_tex_pdf(tex, os.path.join(OUT_DIR, "fig_t1d_replication.pdf"))
+
+
 def main():
     build_external_validation_fig()
+    build_t1d_replication_fig()
     build_mechanism_context_fig()
     build_validation_robustness_fig()
 
