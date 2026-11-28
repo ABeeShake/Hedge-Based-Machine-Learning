@@ -98,8 +98,10 @@ def tex_p(p):
     """p-value usable in text and in math mode."""
     if p is None:
         return None
-    if p >= 0.001:
+    if p >= 0.01:
         return f"{p:.3f}"
+    if p >= 0.001:
+        return f"{p:.2g}"          # two significant figures, so 0.00118 is not shown as 0.001
     m, e = f"{p:.1e}".split("e")
     return f"\\ensuremath{{{m}\\times10^{{{int(e)}}}}}"
 
@@ -1077,6 +1079,7 @@ def generate_macros(strict=False, quiet=False):
     if tw:
         sources.append("transported_weights_summary.csv")
         cnt = {"Transport": [0, 0, 0], "Personal": [0, 0, 0]}   # better, worse, total (95% CI excludes 0)
+        cnt_h = {}
         lines = [r"\begin{table}[htbp]", r"\centering", r"\scriptsize",
                  r"\begin{tabular}{llllrrr}", r"\toprule",
                  r"Target & Horizon & Variant & $N$ & RMSE & $\Delta$ vs HBML [95\% CI] & Better / $N$ \\", r"\midrule"]
@@ -1097,12 +1100,26 @@ def generate_macros(strict=False, quiet=False):
                 cnt[kind][2] += 1
                 cnt[kind][0] += int(hi < 0)
                 cnt[kind][1] += int(lo > 0)
+                ch = cnt_h.setdefault((kind, hz), [0, 0, 0])
+                ch[0] += int(hi < 0)
+                ch[1] += int(lo > 0)
+                ch[2] += 1
             lines.append(f"{r['target'].capitalize()} & {r['horizon']} h & {var} & {r['n']} & {float(r['mean_rmse']):.2f} & "
                          f"{d:+.2f} [{lo:+.2f}, {hi:+.2f}] & {r['n_better_than_hbml']}/{r['n']} \\\\")
         for kind, (b, w, n) in cnt.items():
             M.add(f"TWN{kind}Better", b)
             M.add(f"TWN{kind}Worse", w)
             M.add(f"TWN{kind}", n)
+        for (kind, hz), (b, w, n) in cnt_h.items():
+            M.add(f"TWN{kind}Better{hz}", b)
+            M.add(f"TWN{kind}Worse{hz}", w)
+            M.add(f"TWN{kind}{hz}", n)
+        tw_fit = read_rows("transported_weights_fitted.csv") or []
+        for hz_raw, hz in (("0.5", "ThirtyMin"), ("2", "TwoHour"), ("5", "FiveHour")):
+            rm = [100.0 * float(r["RunningMean"]) for r in tw_fit if tw_h.get(str(r["horizon"]), "") == hz and "RunningMean" in r]
+            if rm:
+                M.num(f"TWFitRunningMeanPctMin{hz}", min(rm), 0)
+                M.num(f"TWFitRunningMeanPctMax{hz}", max(rm), 0)
         lines += [r"\bottomrule", r"\end{tabular}",
                   r"\caption{\textbf{Fixed convex weights that need no labels from the target cohort, compared with online HBML (full history).} "
                   r"Transported-$c$: simplex weights fitted once on every scored target of cohort $c$ and applied unchanged to the target cohort. "
