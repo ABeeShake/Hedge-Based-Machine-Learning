@@ -298,6 +298,7 @@ def generate_macros(strict=False, quiet=False):
     n_by_ds_h = {}
     if rows:
         ns_cfg_labels = []
+        st_best_rows_for_bca = list(rows)
         better_cfg_labels = []
         better30_labels = []
         for r in rows:
@@ -352,6 +353,16 @@ def generate_macros(strict=False, quiet=False):
                 n_by_ds.setdefault(ds_l, []).append(int(n))
                 n_by_ds_h.setdefault((ds_l, hz_l), []).append(int(n))
         M.add("StatAllNSList", "; ".join(ns_cfg_labels) if ns_cfg_labels else "none")
+        bca_b = bca_w = 0
+        for r in st_best_rows_for_bca:
+            lo_, hi_ = to_float(r.get("ci95_mean_low", "")), to_float(r.get("ci95_mean_high", ""))
+            if lo_ is not None and lo_ > 0:
+                bca_b += 1
+            elif hi_ is not None and hi_ < 0:
+                bca_w += 1
+        M.add("StatAllNBCaBetter", bca_b)
+        M.add("StatAllNBCaWorse", bca_w)
+        M.add("StatAllNBCaNS", len(st_best_rows_for_bca) - bca_b - bca_w)
         M.add("StatAllBetterList", "; ".join(better_cfg_labels) if better_cfg_labels else "none")
         M.add("StatAllBetterThirtyMinList", "; ".join(better30_labels) if better30_labels else "none")
     for (ds_l, hz_l), ns in n_by_ds_h.items():
@@ -1229,6 +1240,10 @@ def generate_macros(strict=False, quiet=False):
                 M.num(f"ExtTOSTBootPMin{ds_k}", min(pmin), 2)
             M.add(f"ExtNEquivRelFive{ds_k}", n_eq_rel5)
             M.add(f"ExtNSigBHBetter{ds_k}", n_sig_better)
+            _lo = [to_float(r.get("ci95_mean_low", "")) for r in st_rows]
+            _hi = [to_float(r.get("ci95_mean_high", "")) for r in st_rows]
+            M.add(f"ExtNBCaBetter{ds_k}", sum(1 for v in _lo if v is not None and v > 0))
+            M.add(f"ExtNBCaWorse{ds_k}", sum(1 for v in _hi if v is not None and v < 0))
 
             for r_s in r_sum:
                 hz_k = horizon_label(r_s["horizon"])
@@ -1390,12 +1405,12 @@ def generate_macros(strict=False, quiet=False):
             f.write("\n".join(ext_lines) + "\n")
 
     # ------------------------------------------------------------------------------------------------
-    # Pre-registered T1D replication (reviews/preregistration_T1D_replication.md): AZT1D, OhioT1DM,
+    # Pre-registered T1D replication (analysis_plans/preregistration_T1D_replication.md): AZT1D, OhioT1DM,
     # BrisT1D (primary), pooled analysis P2, and the BrisT1D 15-minute sensitivity stratum S1.
     # Only pre-registered outputs are read: the exploratory variant columns written as a side effect
     # by evaluate_external_cohort.py (interleaved, sub-pools, FTL, Uniform) are deliberately ignored.
     # ------------------------------------------------------------------------------------------------
-    M.section("Pre-registered T1D replication (AZT1D, OhioT1DM, BrisT1D, pooled, BrisT1D 15-min)")
+    M.section("T1D replication with a prospectively specified analysis (AZT1D, OhioT1DM, BrisT1D, pooled, BrisT1D 15-min)")
     REP_COHORTS = (("azt1d", "AZT", "AZT1D"), ("ohiot1dm", "Ohio", "OhioT1DM"),
                    ("brist1d", "Bris", "BrisT1D"), ("brist1d_15min", "BrisFifteen", "BrisT1D 15-min"))
     rep_far_word = {0.25: "TwentyFive", 0.35: "ThirtyFive", 0.45: "FortyFive", 0.55: "FiftyFive",
@@ -1480,6 +1495,8 @@ def generate_macros(strict=False, quiet=False):
         M.add(f"Rep{prefix}NInconclusive", counts["Inconclusive"])
         M.add(f"Rep{prefix}NSigBHBetter", n_sig_better)
         M.add(f"Rep{prefix}NSigBHWorse", n_sig_worse)
+        M.add(f"Rep{prefix}NCIAboveZero", sum(1 for v in by_hz.values() for x in v if x[2] is not None and x[2] > 0))
+        M.add(f"Rep{prefix}NCIBelowZero", sum(1 for v in by_hz.values() for x in v if x[3] is not None and x[3] < 0))
         tps = [to_float(r.get("tost_boot_p", "")) for r in rows]
         tps = [p for p in tps if p is not None]
         if tps:
@@ -1600,11 +1617,11 @@ def generate_macros(strict=False, quiet=False):
         lines = rep_head + _rep_body(rep_tex) + [
             r"\bottomrule",
             r"\end{tabular*}",
-            r"\caption{\textbf{Pre-registered T1D replication: accuracy and equivalence of locked \texttt{HBML-SFH-Sqrt} against the best single expert.} "
+            r"\caption{\textbf{T1D replication (prospectively specified analysis): accuracy and equivalence of locked \texttt{HBML-SFH-Sqrt} against the best single expert.} "
             r"Cohort-mean RMSE (mg/dL); best expert = lowest cohort-mean RMSE in that configuration, chosen in hindsight (for Pooled, the best expert of each participant's own cohort). "
             r"$\Delta = \text{RMSE}_{\text{best}} - \text{RMSE}_{\text{HBML}}$ (positive favors HBML) with BCa 95\% CI and the 90\% participant-bootstrap interval of the primary TOST ($\pm 1.0$~mg/dL; 10{,}000 resamples). "
             r"$p_{\mathrm{BH}}$: two-sided Wilcoxon, Benjamini--Hochberg adjusted within each cohort (across the 12 pooled tests for Pooled). "
-            r"Verdicts follow the pre-registered order: equivalent if $p_{\mathrm{TOST}} < 0.05$; otherwise HBML worse or better if the 95\% CI lies entirely below or above 0; otherwise inconclusive.}",
+            r"Verdicts follow the order specified in the plan: equivalent if $p_{\mathrm{TOST}} < 0.05$; otherwise HBML worse or better if the 95\% CI lies entirely below or above 0; otherwise inconclusive. Because equivalence is checked first, an equivalent configuration can still have a 95\% CI entirely below or above 0; read the CI column for direction.}",
             r"\label{tab:t1d_replication}",
             r"\end{table}",
         ]
@@ -1614,7 +1631,7 @@ def generate_macros(strict=False, quiet=False):
         lines = [l for l in rep_head] + _rep_body(rep_tex_fifteen) + [
             r"\bottomrule",
             r"\end{tabular*}",
-            r"\caption{\textbf{Pre-registered sensitivity analysis S1: BrisT1D participants with 15-minute sampling ($N=\RepNBrisFifteen$; FreeStyle Libre~2, one also using Dexcom G6), run through the unchanged 5-minute engine.} "
+            r"\caption{\textbf{Prospectively specified sensitivity analysis S1: BrisT1D participants with 15-minute sampling ($N=\RepNBrisFifteen$; FreeStyle Libre~2, one also using Dexcom G6), run through the unchanged 5-minute engine.} "
             r"Columns as in Supplementary Table~\ref{tab:t1d_replication}. With fewer than six participants the bootstrap TOST is not computed, so this stratum is descriptive and is not pooled with the primary cohorts.}",
             r"\label{tab:t1d_replication_fifteen}",
             r"\end{table}",
@@ -1634,7 +1651,7 @@ def generate_macros(strict=False, quiet=False):
         ] + _rep_body(rep_hypo_tex) + [
             r"\bottomrule",
             r"\end{tabular*}",
-            r"\caption{\textbf{Pre-registered T1D replication: 30-minute pre-onset hypoglycemia sensitivity at matched false-alert rates (full history).} "
+            r"\caption{\textbf{T1D replication (secondary, descriptive): 30-minute pre-onset hypoglycemia sensitivity at matched false-alert rates (full history).} "
             r"Each detector was swept over alert thresholds of 70--90~mg/dL and interpolated to each false-alert rate (no extrapolation; ``---'' where a detector's swept range does not reach that rate). "
             r"Differences are HBML minus comparator (positive favors HBML) with participant-clustered bootstrap 95\% CIs (2{,}000 resamples). "
             r"Thresholds were swept on the evaluation episodes, so these comparisons are descriptive.}",
@@ -1774,7 +1791,7 @@ def generate_macros(strict=False, quiet=False):
             r"\end{tabular*}",
             r"\caption{Weinstock 2016 stratification by total missing-slot tertile (full history; CGMacros has 0.0\% missingness throughout).}",
             r"\end{subtable}",
-            r"\caption{\textbf{Zero-retraining validation audits on cached Engine v2.3 Weinstock outputs.} Panel (a) confirms invariance across participant inclusion thresholds; panel (b) confirms predictive accuracy and pre-onset hypoglycemia safety under heavy missingness and bridging.}",
+            r"\caption{\textbf{Zero-retraining validation audits on cached Engine v2.3 Weinstock outputs.} Panel (a) compares participant inclusion thresholds; panel (b) reports accuracy and pre-onset hypoglycemia detection by missing-data tertile. These are descriptive audits of the forecasts and do not establish the safety of acting on them.}",
             r"\label{tab:validation_audits}",
             r"\end{table}",
         ]

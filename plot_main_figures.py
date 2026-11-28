@@ -109,7 +109,7 @@ def fig_paired_forest():
         ax.axvspan(-margin, margin, color="#e7f1fb", zorder=0)
         ax.axvline(0, color=INK, linewidth=0.8)
         for yy, (_, r) in zip(ypos, g.iterrows()):
-            sig = r["direction_bh"] != "ns"
+            sig = (r.ci95_mean_low > 0) or (r.ci95_mean_high < 0)   # filled: BCa 95% CI of the mean excludes 0
             ax.plot([r.ci95_mean_low, r.ci95_mean_high], [yy, yy], color=INK2, linewidth=0.8)
             ax.plot([r.tost_boot_ci90_low, r.tost_boot_ci90_high], [yy, yy], color=BLUE, linewidth=3.2,
                     solid_capstyle="round", alpha=0.85)

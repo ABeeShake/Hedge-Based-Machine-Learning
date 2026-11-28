@@ -1,0 +1,213 @@
+# Analysis plan for the post-review analyses (28 November 2026)
+
+**Status.**
+- Written before any analysis below was run, in response to the critical review of 28 November 2026 (`reviews/HBML_Critical_Review_2026-11-28.docx`).
+- The binding version is the git commit that first adds this file. This folder (`analysis_plans/`) is **not** git-ignored.
+- Any later change is a deviation and is listed in Section 12, with the date and the reason.
+
+**What the analyst had seen when this plan was written.**
+- All results reported in the manuscript.
+- The development-cohort and GlucoBench transported-weight results.
+- The replication cohorts' `rmse_participant.csv` and `rmse_summary.csv` contain Uniform and FTL columns, written as a side effect by `evaluate_external_cohort.py`. They have not been tabulated, summarised or plotted for AZT1D, OhioT1DM or BrisT1D.
+  - Claude confirms it has not read those columns.
+  - The authors should confirm the same before committing; if not, record it in Section 12.
+- No quantity in Sections 2–11 has been computed for any cohort.
+
+**Labels used in the manuscript.**
+- Every analysis here is labelled **post-review**.
+- Sections 2–5 are post-review secondary comparisons.
+- Section 7 (alarms with locked thresholds) gives the only alarm result we will interpret.
+- Sections 8–10 are exploratory.
+- None of this replaces or re-labels the prospectively specified replication analysis (P1/P2), which stays reported as specified.
+
+**Common definitions.**
+- **Cohorts.**
+  - Development: Weinstock 2016 (retained IDs) and CGMacros.
+  - GlucoBench external: Hall 2018 and Dubosson.
+  - Replication: AZT1D, OhioT1DM, BrisT1D (primary) and BrisT1D 15-min (descriptive only).
+- **Configurations.** Horizons h ∈ {6, 24, 60} slots and contexts {6 h, 12 h, 24 h, full}, using the cached Engine v2.3 forecasts. The inclusion rule is unchanged (≥ 288 scored targets).
+- **Difference sign.** For any comparator c, Δᵢ(c) = RMSEᵢ(c) − RMSEᵢ(HBML). Positive means HBML is better. This is the manuscript's convention, which uses best minus HBML.
+- **Interval.** The primary interval for any mean difference is the BCa bootstrap 95% CI (10,000 resamples, seed 42), using `calculate_statistics.boot_ci`. Wilcoxon signed-rank and Hodges–Lehmann results are secondary.
+- **Pooled replication estimand.** The participant-weighted mean of Δᵢ over the 49 participants of AZT1D, OhioT1DM and BrisT1D (weights 23/49, 12/49, 14/49). The pooled bootstrap resamples participants **within cohort**, keeping cohort sizes fixed (Section 5).
+- **Reporting commitment.** Every result in this plan is reported in the supplement, whatever it shows.
+
+---
+
+## 1. Disclosure of Uniform, FTL and all seven experts in the replication cohorts
+
+**Rule.**
+- For AZT1D, OhioT1DM, BrisT1D and pooled, for all 12 configurations, report for each of Uniform, FTL and the seven experts:
+  - cohort-mean RMSE;
+  - mean Δᵢ with BCa 95% CI;
+  - the number of participants with Δᵢ > 0.
+- Pooled intervals use the within-cohort bootstrap of Section 5.
+- Source: `external_results/<cohort>/rmse_participant.csv` (columns `Uniform`, `FTL` and the expert columns).
+- The other variant columns stay unreported, as the original plan specified: `HBML_Interleaved`, `HBML_ShortCtx`, `HBML_NoXGBNODE` and `HBML_SFHDF`.
+
+**Manuscript label.** "Post-review secondary comparison; outputs were computed by the locked evaluation script but excluded from the original plan."
+
+## 2. A fixed mixture trained only on development data (DevMix)
+
+**Fitting rule** (one set of weights per horizon × context):
+
+w = argmin over w ∈ Δ⁷ of Σᵢ (1/nᵢ) Σ_{t ∈ Tᵢ} (Fᵢ,ₜ w − yᵢ,ₜ)²
+
+- Δ⁷ is the probability simplex over the seven experts.
+- The sum over i runs over all retained Weinstock and CGMacros participants for that configuration. Tᵢ is participant i's scored targets and nᵢ = |Tᵢ|, so each participant carries equal total weight.
+- **Solver:** `analyze_pool_mechanism.simplex_ls` (projected gradient with exact simplex projection, 20,000 iterations, tolerance 1e-12). Rows are multiplied by √(1/nᵢ) before solving.
+- **No tuning:** the weights are fitted once and never refitted on external data.
+
+**Evaluation.**
+- Apply the 12 weight vectors unchanged to every participant of Hall, Dubosson, AZT1D, OhioT1DM and BrisT1D (and the 15-min stratum, descriptively).
+- Score on exactly the same targets as HBML.
+- Report Δᵢ(DevMix) as in Section 1, per cohort and pooled.
+- Also report the fitted weights.
+
+**Pre-stated interpretation rule.** The abstract will report the full-history DevMix comparison in the replication cohorts at all three horizons, whatever the result.
+- If the pooled 95% CI lies entirely below zero at any full-history horizon (DevMix better), the abstract and Discussion will say that a development-trained fixed mixture outperformed HBML there.
+- If the CI lies entirely above zero, they will say HBML outperformed it.
+- Otherwise, they will say the two were not distinguishable.
+
+## 3. Development-selected reference expert (DevRef)
+
+**Rule.**
+- For each horizon × context, DevRef is the expert with the lowest participant-averaged RMSE over Weinstock and CGMacros pooled, each participant weighted equally. It is fixed before any external data are examined.
+- Report Δᵢ(DevRef) per external cohort and pooled, with:
+  - BCa 95% CI;
+  - the bootstrap TOST within ±1 mg/dL, unchanged.
+- This is the selection-free counterpart of the hindsight-best comparison.
+
+## 4. Selection-aware intervals for the hindsight-best comparison
+
+**(a) Re-selection bootstrap.**
+- In each of 10,000 resamples (seed 42), resample participants within each cohort.
+- Re-choose each cohort's best expert as the one with the lowest mean RMSE among the resampled participants, then compute the pooled or cohort mean Δᵢ.
+- Report the percentile 90% and 95% intervals, and the TOST at ±1 mg/dL from the same resamples.
+
+**(b) Simultaneous comparisons with all seven experts.**
+- For each cohort and configuration, compute Δᵢ(k) for every expert k.
+- Form simultaneous 95% intervals by a max-|t| bootstrap: in each resample, compute the maximum over k of |mean(Δ*(k)) − mean(Δ(k))| / se*(k), and use its 95th percentile as the common critical value.
+- Report the number of experts whose simultaneous interval lies entirely below or above zero.
+
+## 5. Pooled-estimand sensitivity
+
+1. **Stratified bootstrap.** Within-cohort resampling with fixed cohort sizes, for the original P2 comparisons. This is reported next to the original unstratified P2 intervals and does not replace them.
+2. **Equal cohort weighting.** The estimand is (1/3) Σ_c mean_{i∈c} Δᵢ, computed with the stratified bootstrap.
+
+Both are applied to the hindsight-best comparator, Uniform, FTL, DevMix and DevRef.
+
+## 6. Participant-level distributions and coverage
+
+1. **Distributions.** For every cohort (development, GlucoBench, replication) and every configuration, against the hindsight-best expert:
+   - the 5th, 25th, 50th, 75th and 95th percentiles of Δᵢ;
+   - the shares of participants with Δᵢ < −1 mg/dL, Δᵢ < −2 mg/dL, and Δᵢ / RMSEᵢ,best < −5%.
+
+   Figure: an empirical CDF of Δᵢ per cohort at full history for each horizon.
+2. **Coverage simulation.**
+   - For N ∈ {7, 12, 14, 23, 49}, treat each observed full-history Δ distribution (replication cohorts, and Dubosson for N = 7) as the population.
+   - Draw 2,000 samples of size N with replacement.
+   - For each sample, compute the 90% percentile-bootstrap interval of the mean (2,000 resamples) and the BCa 95% interval.
+   - Report the coverage of the population mean for each N; the minimum over configurations is the headline.
+   - Seed 2026.
+
+## 7. Chronological hypoglycemia detector with thresholds locked on development data
+
+**Episodes.** As in Methods (`find_hypo_episodes`; minimum duration enforced after merging; left-censoring unchanged).
+
+**Detector** (applied to each forecaster's h = 6, 30-minute, forecasts in issue-time order):
+- **Notification:** at issue time s if the forecast for s + h is < θ, the detector is armed, and no notification was made in (s − 6 slots, s).
+- **Arming:**
+  - the detector starts armed;
+  - it disarms at each notification;
+  - it re-arms at the first later issue time whose forecast is ≥ θ.
+  - So one crossing gives one notification, and a 30-min refractory period always applies.
+- **Prediction window** for a notification at s: (s, s + h + 6] slots, i.e. 30 + 30 min.
+
+**Classification of each notification:**
+
+| Class | Definition |
+|---|---|
+| Early true | Some evaluable episode has onset t_start in the prediction window and s < t_start. Its warning time is (t_start − s) × 5 min. |
+| Late | s falls within an episode, i.e. t_start ≤ s ≤ t_end. |
+| Unassessable | Neither of the above, and fewer than 50% of the window's slots hold real readings. |
+| False | Neither early true nor late, and at least 50% of the window's slots hold real readings. |
+
+**Episode matching.**
+- Matching is one-to-one: each episode is detected by its earliest early-true notification.
+- Further early notifications for the same episode count as "duplicate true". They are reported, and counted neither as false nor in PPV.
+
+**Metrics.**
+- Sensitivity = detected / evaluable episodes, where an episode is evaluable if at least one forecast was issued in (t_start − h − 6, t_start). Reported for warning ≥ 5 min and ≥ 15 min.
+- Event PPV = early true / (early true + false).
+- False notifications per day of follow-up with forecasts available.
+- Also report counts of late, unassessable and duplicate notifications.
+- Episode-flow table for every cohort: low runs → merged → duration-qualified → left-censored → not evaluable → evaluable.
+
+**Threshold locking.**
+- For each detector, θ ∈ {70, 71, …, 90} mg/dL. Choose the largest θ whose pooled false-notification rate in **Weinstock** is ≤ 0.65 per day.
+- Detectors:
+  - HBML;
+  - the development-selected 30-min full-history expert (DevRef, Section 3);
+  - Persistence (current reading < θ).
+- The three thresholds are then fixed.
+
+**External test.**
+- Apply the locked thresholds unchanged to Hall, Dubosson, AZT1D, OhioT1DM and BrisT1D.
+- Report the achieved false-notification rate, sensitivity (≥ 5 and ≥ 15 min warning) and event PPV.
+- Report paired differences from HBML with participant-clustered bootstrap 95% intervals (2,000 resamples, seed 7, the same resample for all detectors).
+- CGMacros is reported descriptively, as it has too few episodes.
+
+**Interpretation.** This is the only alarm comparison the manuscript will interpret. The matched-rate curves stay descriptive. Interpolation, non-monotone rates and resamples without common support will be documented.
+
+## 8. Elapsed-time windows and short-record truncation (exploratory)
+
+**Windows.** For every cohort at full history and all three horizons, split scored targets by elapsed time since the end of burn-in: [0, 3), [3, 7), [7, 14) and ≥ 14 days.
+- In each window, report mean RMSE and Δᵢ for:
+  - the whole-record hindsight-best expert;
+  - Uniform;
+  - DevMix;
+  - frozen personal weights (`analyze_transported_weights` Personal-burnin, fitted on the first 288 scored targets, so evaluated only from day 1 onward).
+- A participant enters a window with ≥ 72 scored targets in it.
+
+**Truncation.**
+- Restrict every non-Dubosson record to scored targets in [0, 3) days after burn-in. Three days matches Dubosson's median post-burn-in feedback.
+- Re-select each cohort's best expert on the truncated data.
+- Report Δᵢ with BCa 95% CI and the TOST.
+- Because HBML and the experts are causal and refit on past data only, forecasts in this window are identical to those of a truncated run, so no re-simulation is needed.
+
+## 9. Gaps and weight carry-over (exploratory)
+
+- **Gaps.** For Weinstock and BrisT1D, a long gap is > 24 h without readings. Compare RMSE in the first 24 h of scored targets after each long gap with RMSE at all other times (HBML, best expert, Uniform), per participant with ≥ 1 long gap.
+- **Reset variant.** Rerun the `HBML-SFH-Sqrt` aggregation on cached forecasts with weights and cumulative losses reset to uniform at the end of every long gap. Report Δᵢ against standard HBML for the post-gap window and the whole record.
+
+## 10. Data provenance and target checks
+
+1. **Reconciliation with the originals.**
+   - Sources: AZT1D (Mendeley Data, doi:10.17632/gk9m674wcx.1), BrisT1D-Open (data.bris, doi:10.5523/bris.33z5jc8fa6tob21ptrugzqog08) and OhioT1DM XML (under the data use agreement).
+   - Match participants by source ID.
+   - Match each MetaboNet reading to an original reading within ±150 s, with |Δ glucose| ≤ 1 mg/dL (≤ 0.1 mmol/L for BrisT1D).
+   - Report:
+     - per participant, the share of MetaboNet readings and of evaluation targets matched to an original reading;
+     - unmatched readings, split into bin averages (several originals in one 5-min bin) and others;
+     - duplicate timestamps and non-monotone time.
+   - Then re-score P1/P2 using only targets that match an original reading. This is a sensitivity analysis; the original P1/P2 stay reported.
+   - If more than 5% of targets in any cohort are unmatched, also rerun the full pipeline from the original files, converted with the same rules as `prepare_parquet_cohorts.py`.
+2. **Horizon alignment.** For every scored target, compute the elapsed time between the original timestamps of the origin and target readings. Report the share within ±2.5 min of h × 5 min and the distribution of deviations, per cohort.
+3. **Reference clipping (BrisT1D only).** Re-score with targets taken from unclipped values; forecasts stay clipped as in the engine. Report Δᵢ against the clipped analysis.
+4. **Glucose-range errors and tails.** For every cohort at full history and all three horizons:
+   - RMSE in reference ranges < 70, 70–180 and > 180 mg/dL;
+   - the 95th percentile and the maximum of absolute error;
+   - forecast availability (scored targets / grid slots after burn-in).
+
+## 11. Computation cost
+
+Report the following from the engine timing logs and `summarize_engine_timings.py`, on the documented hardware:
+- **HBML:** seven-expert inference plus the update.
+- **DevMix:** seven-expert inference only.
+- **Single best expert:** that expert only.
+
+For each, give per-forecast inference time and daily refit time. Wearable deployment is not evaluated.
+
+## 12. Deviations
+
+(none yet)

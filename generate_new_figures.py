@@ -96,10 +96,10 @@ def build_external_validation_fig():
         mean = float(r["paired_diff_mean"])
         lo95, hi95 = float(r["ci95_mean_low"]), float(r["ci95_mean_high"])
         lo90, hi90 = float(r["tost_boot_ci90_low"]), float(r["tost_boot_ci90_high"])
-        pbh = float(r["wilcoxon_p_bh"])
+        excl0 = lo95 > 0 or hi95 < 0   # filled marker: BCa 95% CI of the mean excludes 0
         bars95.append(rf"\draw[hbmlblue!70, line width=0.8pt] (axis cs:{lo95:.4f},{y}) -- (axis cs:{hi95:.4f},{y});")
         bars90.append(rf"\draw[hbmlblue, line width=2.4pt] (axis cs:{lo90:.4f},{y}) -- (axis cs:{hi90:.4f},{y});")
-        if pbh < 0.05:
+        if excl0:
             sig_pts.append(f"({mean:.4f},{y})")
         else:
             nonsig_pts.append(f"({mean:.4f},{y})")
@@ -425,7 +425,7 @@ def build_validation_robustness_fig():
 
 
 def build_t1d_replication_fig():
-    """Pre-registered T1D replication: (a) full-history paired RMSE differences per cohort and pooled;
+    """T1D replication (prospectively specified analysis): (a) full-history paired RMSE differences per cohort and pooled;
     (b) 30-min matched-false-alert-rate sensitivity differences at 0.65 alerts/day."""
     cohorts = [("azt1d", "AZT1D"), ("ohiot1dm", "OhioT1DM"), ("brist1d", "BrisT1D")]
     stats = {}
@@ -458,7 +458,7 @@ def build_t1d_replication_fig():
         bars90.append(rf"\draw[{col}, line width=2.4pt] (axis cs:{lo90:.4f},{y}) -- (axis cs:{hi90:.4f},{y});")
         if is_pool:
             pts_pool.append(f"({m:.4f},{y})")
-        elif float(r["wilcoxon_p_bh"]) < 0.05:
+        elif float(r["ci95_mean_low"]) > 0 or float(r["ci95_mean_high"]) < 0:
             pts_sig.append(f"({m:.4f},{y})")
         else:
             pts_ns.append(f"({m:.4f},{y})")
