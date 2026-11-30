@@ -210,4 +210,12 @@ For each, give per-forecast inference time and daily refit time. Wearable deploy
 
 ## 12. Deviations
 
-(none yet)
+- **29 November 2026 — OSF registration and clarification.** This plan was submitted to OSF Registries as a preregistration on 29 November 2026 (file SHA-256 `4033126671ef5b6a51ae0c3b164cad8e62e61d3a50912080b84e5221ca6630d2`, i.e. the version before this entry). The OSF form's "Starting and stopping rules" answer adds one clarification not stated above: before the analyses are run, analysis code is tested only for software errors, on synthetic data or by checking runtimes and output formats; no outcome metric of Sections 2–11 is inspected during testing. No analysis in Sections 2–11 had been run at registration.
+- **30 November 2026 — implementation clarifications (written before any analysis in Sections 2–11 was run).** The plan leaves the following details open; the analysis code (`post_review_*.py`) resolves them as stated here.
+  1. *Section 7, Persistence detector.* "Current reading < θ" is implemented as the Persistence expert's issued forecast, which equals the latest reading at issue time.
+  2. *Section 7, left-censored low runs.* Left-censored runs are not episodes under the Methods definition. A notification inside one is therefore classified by the remaining rules (false or unassessable), as the plan reads literally.
+  3. *Section 7, several onsets in one window.* If more than one evaluable episode onset falls in a notification's prediction window, the notification is credited to the earliest onset.
+  4. *Section 7, bootstrap seed.* Seed 7 is reset for each external cohort; within a cohort the same resamples are used for all detectors.
+  5. *Section 7, no admissible threshold.* If no θ in 70–90 mg/dL meets the 0.65/day limit on Weinstock for a detector, the analysis stops and this is reported as a deviation.
+  6. *Section 6.2, pooled population (N = 49).* Each participant's difference uses the best expert of their own cohort, as in P2.
+  7. *Section 4a, scope.* The re-selection bootstrap is computed for every cohort (development, GlucoBench, replication) and for the pooled replication set; all are reported.

@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Synthetic-data checks for post_review_devmix.fit_devmix and post_review_comparisons.py.
+
+Uses only simulated numbers (no study data), as the OSF-registered starting rule requires for
+testing before the post-review analyses are run. Run from the repository root:
+
+    python3 tests/test_post_review_synthetic.py
+"""
+import csv
+import os
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+EXPERTS = ["ARIMA", "ETS", "NHITS", "NODE", "XGBoost", "Persistence", "RunningMean"]
+HORIZONS = ["0.5", "2", "5"]
+CONTEXTS = ["6", "12", "24", "full"]
+SIZES = {"weinstock": 40, "cgmacros": 12, "hall": 15, "dubosson": 7,
+         "azt1d": 23, "ohiot1dm": 12, "brist1d": 14, "brist1d_15min": 5}
+
+
+def simplex_ls(F, y, n_iter=20000, tol=1e-12):
+    # same algorithm as analyze_pool_mechanism.simplex_ls (copied so the test needs no engine imports)
+    E = F - y[:, None]
+    A = E.T @ E / len(y)
+    K = A.shape[0]
+    w = np.ones(K) / K
+    step = 1.0 / max(np.linalg.eigvalsh(A).max(), 1e-12)
+    for _ in range(n_iter):
+        v = w - step * (A @ w)
+        u = np.sort(v)[::-1]
+        css = np.cumsum(u) - 1.0
+        rho = np.nonzero(u - css / np.arange(1, K + 1) > 0)[0][-1]
+        w_new = np.maximum(v - css[rho] / (rho + 1.0), 0.0)
+        if np.abs(w_new - w).max() < tol:
+            return w_new
+        w = w_new
+    return w
+
+
+def test_fit_devmix():
+    from post_review_devmix import fit_devmix
+    rng = np.random.default_rng(0)
+    w_true = np.array([0.5, 0.3, 0.2, 0, 0, 0, 0])
+    parts = []
+    for n in (300, 3000, 800):                       # unequal lengths
+        y = rng.normal(140, 40, n)
+        F = y[:, None] + rng.normal(0, 1, (n, 7)) * np.array([5, 6, 7, 30, 30, 30, 30])
+        # make the first three experts' errors combine well
+        mask = np.ones(n, bool)
+        mask[:10] = False
+        F[:10] = np.nan                                 # unscored rows must be ignored
+        parts.append(dict(F=F, y=y, mask=mask))
+    w, obj = fit_devmix(parts, simplex_ls)
+    assert abs(w.sum() - 1) < 1e-9 and np.all(w >= 0), w
+    assert w[3:].sum() < 0.05, w                       # noisy experts get ~no weight
+    # participant-equal weighting: duplicating one participant's rows must not change the fit
+    p0 = parts[0]
+    dup = dict(F=np.vstack([p0["F"], p0["F"]]), y=np.concatenate([p0["y"], p0["y"]]),
+               mask=np.concatenate([p0["mask"], p0["mask"]]))
+    w2, _ = fit_devmix([dup] + parts[1:], simplex_ls)
+    assert np.abs(w - w2).max() < 1e-6, (w, w2)
+    print("fit_devmix: OK", np.round(w, 3))
+
+
+def make_tree(tmp):
+    rng = np.random.default_rng(123)
+    ext_root = os.path.join(tmp, "external_results")
+    dev_rows, devmix_rows, p2_rows = [], [], []
+    for ds, n in SIZES.items():
+        rows = []
+        for h in HORIZONS:
+            for ctx in CONTEXTS:
+                hb = rng.normal(20 + 5 * float(h), 3, n)
+                for i in range(n):
+                    pid = f"{i + 1:03d}"
+                    r = dict(dataset=ds, horizon=h, context=ctx, id=pid, n_scored=1000 + i, HBML=hb[i],
+                             HBML_SFHDF=-999, HBML_Interleaved=-999, HBML_ShortCtx=-999,
+                             HBML_NoXGBNODE=-999, HBML_MaxAE=-999)
+                    for k, e in enumerate(EXPERTS):
+                        r[e] = hb[i] + 0.3 * k + rng.normal(0, 0.5)   # ARIMA best by ~0.0
+                    r["Uniform"] = hb[i] + 0.4 + rng.normal(0, 0.5)
+                    r["FTL"] = hb[i] + 0.1 + rng.normal(0, 0.5)
+                    if ds in ("weinstock", "cgmacros"):
+                        for m in ["HBML"] + EXPERTS:
+                            dev_rows.append(dict(dataset=ds, horizon=h, context=ctx, id=pid, model=m,
+                                                 rmse=r[m], n_scored=r["n_scored"]))
+                    else:
+                        rows.append(r)
+                        devmix_rows.append(dict(dataset=ds, horizon=h, context=ctx, id=pid,
+                                                n_scored=r["n_scored"], DevMix=hb[i] - 0.5 + rng.normal(0, 0.3)))
+        if rows:
+            os.makedirs(os.path.join(ext_root, ds), exist_ok=True)
+            write(os.path.join(ext_root, ds, "rmse_participant.csv"), rows)
+    for h in HORIZONS:
+        for ctx in CONTEXTS:
+            p2_rows.append(dict(horizon=h, context=ctx, ci95_mean_low=0.0, ci95_mean_high=0.1,
+                                tost_boot_p=0.001, verdict="equivalent"))
+    os.makedirs(os.path.join(ext_root, "pooled_t1d"), exist_ok=True)
+    write(os.path.join(ext_root, "pooled_t1d", "pooled_statistical_tests.csv"), p2_rows)
+    os.makedirs(os.path.join(ext_root, "post_review"), exist_ok=True)
+    write(os.path.join(ext_root, "post_review", "devmix_participant.csv"), devmix_rows)
+    dev_path = os.path.join(tmp, "dev_rmse_participant.csv")
+    write(dev_path, dev_rows)
+    return ext_root, dev_path
+
+
+def write(path, rows):
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
+def read(path):
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_stratified_matches_scipy_single_group():
+    import post_review_comparisons as prc
+    from scipy.stats import bootstrap
+    prc.N_BOOT = 4000
+    rng = np.random.default_rng(1)
+    d = rng.gamma(2, 1, 30) - 1.5
+    st = prc.stratified([d], n_boot=4000)
+    ref = bootstrap((d,), np.mean, n_resamples=4000, method="BCa", random_state=1).confidence_interval
+    assert abs(st["ci95_low"] - ref.low) < 0.08 and abs(st["ci95_high"] - ref.high) < 0.08, (st, ref)
+    # equal vs participant weighting differ when cohort means differ
+    a, b = rng.normal(0, 1, 40), rng.normal(3, 1, 5)
+    pw = prc.stratified([a, b], "participant", n_boot=2000)["estimate"]
+    ew = prc.stratified([a, b], "equal_cohort", n_boot=2000)["estimate"]
+    assert abs(pw - (a.sum() + b.sum()) / 45) < 1e-12 and abs(ew - (a.mean() + b.mean()) / 2) < 1e-12
+    print("stratified BCa vs scipy (single group): OK")
+
+
+def test_simultaneous_wider_than_marginal():
+    import post_review_comparisons as prc
+    rng = np.random.default_rng(2)
+    M = rng.normal(0, 1, (40, 7))
+    est, se, crit, lo, hi = prc.simultaneous([M], n_boot=2000)
+    assert 2.0 < crit < 3.6, crit
+    print(f"max-|t| critical value {crit:.2f} (> 1.96): OK")
+
+
+def test_reselection_counts():
+    import post_review_comparisons as prc
+    rng = np.random.default_rng(3)
+    R = rng.normal(20, 1, (30, 7))
+    hb = R.mean(axis=1)
+    r = prc.reselection([(R, hb)], n_boot=2000)
+    assert abs(r["estimate"] - (R.mean(axis=0).min() - hb.mean())) < 1e-12
+    assert r["pct95_low"] < r["pct95_high"] and r["pct90_low"] >= r["pct95_low"]
+    print("re-selection bootstrap: OK")
+
+
+def test_end_to_end():
+    with tempfile.TemporaryDirectory() as tmp:
+        ext_root, dev_path = make_tree(tmp)
+        cmd = [sys.executable, os.path.join(ROOT, "post_review_comparisons.py"), "--results-root", ext_root,
+               "--dev-table", dev_path, "--n-boot", "300"]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        print(res.stdout[-1500:])
+        assert res.returncode == 0, res.stderr
+        out = os.path.join(ext_root, "post_review")
+        s1 = read(os.path.join(out, "s1_replication_comparators.csv"))
+        assert len(s1) == 12 * 9 * 4, len(s1)
+        assert all(float(r["comparator_mean_rmse"]) > 0 for r in s1)      # -999 variant columns never read
+        assert {r["n"] for r in s1 if r["cohort"] == "pooled"} == {"49"}
+        s2 = read(os.path.join(out, "s2_devmix_comparison.csv"))
+        assert len(s2) == 12 * 7, len(s2)
+        pooled_dm = [r for r in s2 if r["cohort"] == "pooled"]
+        assert all(float(r["mean_diff"]) < 0 for r in pooled_dm)           # DevMix built 0.5 better
+        rule = read(os.path.join(out, "s2_devmix_abstract_rule.csv"))
+        assert len(rule) == 3 and all(r["verdict"] == "comparator better" for r in rule), rule
+        sel = read(os.path.join(out, "s3_devref_selection.csv"))
+        assert all(r["devref"] == "ARIMA" for r in sel)
+        s3 = read(os.path.join(out, "s3_devref_comparison.csv"))
+        assert len(s3) == 12 * 6
+        s4a = read(os.path.join(out, "s4a_reselection_bootstrap.csv"))
+        assert len(s4a) == 12 * 8
+        s4b = read(os.path.join(out, "s4b_simultaneous_summary.csv"))
+        assert len(s4b) == 12 * 8
+        s5 = read(os.path.join(out, "s5_pooled_sensitivity.csv"))
+        assert len(s5) == 12 * 5 * 2
+        assert all("original_verdict" in r for r in s5)
+        s6 = read(os.path.join(out, "s6_participant_distributions.csv"))
+        assert len(s6) == 12 * 7
+        for r in s6:
+            assert float(r["p05"]) <= float(r["p50"]) <= float(r["p95"])
+        # BrisT1D 15-min stratum never enters pooled rows
+        assert not any(r["cohort"] == "brist1d_15min" for r in s1 + s3)
+        assert any(r["cohort"] == "brist1d_15min" and r["role"] == "descriptive" for r in s2)
+    print("end-to-end on synthetic tree: OK")
+
+
+def _main():
+    test_fit_devmix()
+    test_stratified_matches_scipy_single_group()
+    test_simultaneous_wider_than_marginal()
+    test_reselection_counts()
+    test_end_to_end()
+    test_coverage_routine()
+    test_episode_flow_matches_locked_definition()
+    test_detector_logic()
+    test_detector_bootstrap_same_resamples()
+    print("All synthetic checks passed.")
+
+
+# ----------------------------------------------------------------------------- Section 6.2 and 7
+def test_coverage_routine():
+    import post_review_coverage as cov
+    pop = np.random.default_rng(5).normal(0, 1, 49)
+    r = cov.coverage(pop, 300, 1000, np.random.default_rng(6))
+    assert 0.8 < r["coverage_pct90"] < 0.97 and 0.85 < r["coverage_bca95"] <= 1.0, r
+    print("coverage simulation routine (normal population, N=49): OK", r)
+
+
+def _find_hypo_episodes_reference(y, true_thresh=70.0, min_ep_slots=3, min_gap_slots=6, join_slots=2,
+                                  onset_lookback_slots=6):
+    # verbatim logic of evaluate_clinical_and_weights.find_hypo_episodes
+    y = np.asarray(y, dtype=float)
+    obs = np.flatnonzero(~np.isnan(y))
+    low = obs[y[obs] < true_thresh]
+    runs = []
+    for t in low:
+        t = int(t)
+        if runs and t - runs[-1][1] <= join_slots:
+            runs[-1][1] = t
+            runs[-1][2] += 1
+        else:
+            runs.append([t, t, 1])
+    merged = []
+    for st, en, k in runs:
+        if merged and st - merged[-1][1] < min_gap_slots:
+            merged[-1][1] = en
+            merged[-1][2] += k
+        else:
+            merged.append([st, en, k])
+    episodes, n_cens = [], 0
+    for st, en, k in merged:
+        if k < min_ep_slots:
+            continue
+        pre = y[max(0, st - onset_lookback_slots):st]
+        if not np.any(pre[~np.isnan(pre)] >= true_thresh):
+            n_cens += 1
+            continue
+        episodes.append((st, en))
+    return episodes, n_cens
+
+
+def test_episode_flow_matches_locked_definition():
+    import post_review_detector as det
+    rng = np.random.default_rng(8)
+    for _ in range(200):
+        y = 110 + np.cumsum(rng.normal(0, 4, 3000))
+        y = np.clip(y, 40, 400)
+        y[rng.random(3000) < 0.05] = np.nan
+        y[:rng.integers(0, 20)] = np.nan
+        eps, flow = det.episode_flow(y)
+        ref, nc = _find_hypo_episodes_reference(y)
+        assert eps == ref and flow["left_censored"] == nc
+    print("episode_flow == find_hypo_episodes on 200 random trajectories: OK")
+
+
+def test_detector_logic():
+    import post_review_detector as det
+    H = det.H
+    # notifications: arm/disarm and 30-min refractory
+    fc = np.full(100, 100.0)
+    fc[[10, 11, 12]] = 60            # one crossing -> one notification at 10
+    fc[13] = 100                     # re-arm
+    fc[14] = 60                      # within refractory of 10 -> blocked
+    fc[15] = 60                      # still within refractory (15 - 10 = 5) -> blocked
+    fc[16] = 60                      # 16 - 10 = 6 -> allowed (armed since 13)
+    fc[40] = 60                      # new crossing
+    notes = det.notifications(fc, np.arange(100), 70)
+    assert notes == [10, 16, 40], notes
+
+    # classification
+    n = 400
+    y = np.full(n, 120.0)
+    y[200:210] = 60                  # episode onset 200
+    y[300:330] = np.nan              # gap for an unassessable window
+    episodes, _ = det.episode_flow(y)
+    assert episodes == [(200, 209)]
+    notes = [188, 190, 195, 205, 150, 300]   # 188: onset in (188, 200] -> early (12 slots = 60 min)
+    c = det.classify(notes, episodes, [True], y)
+    # 188 early (warning 60 min), 190 and 195 duplicate, 205 late, 150 false, 300 unassessable
+    assert c["early_true"] == 1 and c["duplicate_true"] == 2 and c["late"] == 1, c
+    assert c["false"] == 1 and c["unassessable"] == 1 and c["detected_w15"] == 1, c
+    c2 = det.classify([198], episodes, [True], y)              # warning 10 min: counts at >=5, not >=15
+    assert c2["detected_w5"] == 1 and c2["detected_w15"] == 0
+    c3 = det.classify([188], episodes, [False], y)             # non-evaluable episode never early true
+    assert c3["early_true"] == 0
+
+    # issued mask and evaluability
+    F = np.full((n, 7), 120.0)
+    F[:50] = 0                                                # unissued rows
+    F[180:200] = np.nan                                       # nothing issued for targets 180-199
+    inp = det.participant_inputs(F, y, ["ARIMA", "ETS", "NHITS", "NODE", "XGBoost", "Persistence", "RunningMean"],
+                                 F[:, 0], "ETS", slice(20, -10))
+    issued = np.zeros(n, bool)
+    issued[inp["issue_times"]] = True
+    assert not issued[50 - H - 1] and issued[50 - H] and not issued[180 - H]
+    # issue times (st-H-6, st) = 189..199 need rows 195..205; rows 195..199 are NaN, rows 200..205 issued
+    assert inp["evaluable"] == [True]
+    F[180:206] = np.nan
+    inp = det.participant_inputs(F, y, ["ARIMA", "ETS", "NHITS", "NODE", "XGBoost", "Persistence", "RunningMean"],
+                                 F[:, 0], "ETS", slice(20, -10))
+    assert inp["evaluable"] == [False] and inp["flow"]["not_evaluable"] == 1
+
+    # threshold locking picks the largest theta under the limit
+    curve = [dict(theta=t, false_per_day=0.1 * (t - 70)) for t in range(70, 91)]
+    assert det.lock_threshold(curve) == 76
+    print("detector notification, classification, evaluability, locking: OK")
+
+
+def test_detector_bootstrap_same_resamples():
+    import post_review_detector as det
+    rng = np.random.default_rng(9)
+
+    def rows():
+        return [dict(early_true=int(rng.integers(0, 5)), duplicate_true=0, late=0, unassessable=0,
+                     false=int(rng.integers(0, 10)), n_evaluable=5, detected_w5=int(rng.integers(0, 5)),
+                     detected_w15=int(rng.integers(0, 4)), n_notifications=10, days=10.0) for _ in range(20)]
+    hb = rows()
+    res = det.bootstrap_diffs({"HBML": hb, "DevRef": [dict(r) for r in hb]}, n_boot=200)
+    assert all(np.allclose(v, 0) for v in res["DevRef"].values())   # identical detector -> zero diffs
+    print("detector bootstrap uses the same resamples for all detectors: OK")
+
+
+if __name__ == "__main__":
+    _main()
