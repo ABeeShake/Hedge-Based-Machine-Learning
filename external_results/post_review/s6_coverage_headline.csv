@@ -1,0 +1,6 @@
+population,N,min_coverage_pct90,min_coverage_bca95
+dubosson,7,0.8235,0.8815
+ohiot1dm,12,0.706,0.724
+brist1d,14,0.7085,0.737
+azt1d,23,0.88,0.926
+pooled,49,0.8505,0.88

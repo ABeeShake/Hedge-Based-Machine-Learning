@@ -1,0 +1,4 @@
+detector,theta,far_limit_per_day,lock_cohort,devref_expert,status
+HBML,74,0.65,weinstock,,locked
+DevRef,70.0,0.65,weinstock,ARIMA,descriptive fallback (no admissible threshold)
+Persistence,77,0.65,weinstock,,locked

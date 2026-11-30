@@ -1,0 +1,4 @@
+horizon,mean_diff,ci95_low,ci95_high,verdict,abstract_statement
+0.5,0.2193526993988475,0.16129274279778563,0.27992377120219847,HBML better,HBML outperformed the development-trained fixed mixture
+2,0.8354025170913708,0.5947760789464495,1.0744849126190454,HBML better,HBML outperformed the development-trained fixed mixture
+5,0.41212007764694975,0.24228747991490282,0.5804013371939809,HBML better,HBML outperformed the development-trained fixed mixture
