@@ -102,7 +102,7 @@ for f in s6_coverage_simulation s6_coverage_headline; do
 done
 
 echo "=== [6/6] post_review_detector.py ($(date)) ==="
-"$PY" post_review_detector.py --out "$OUT"
+"$PY" post_review_detector.py --out "$OUT" --descriptive-fallback DevRef=70
 for f in s7_threshold_curve s7_locked_thresholds s7_participant s7_cohort_metrics s7_paired_differences s7_episode_flow; do
     [ -s "$OUT/$f.csv" ] || { echo "ERROR: $OUT/$f.csv was not written." >&2; exit 1; }
 done

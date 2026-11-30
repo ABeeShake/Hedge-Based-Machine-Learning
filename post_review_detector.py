@@ -57,7 +57,12 @@ Outputs (default external_results/post_review/):
   s7_episode_flow.csv         cohort episode flow: low runs -> merged -> duration-qualified ->
                               left-censored -> not evaluable -> evaluable
 
-Usage: python3 post_review_detector.py
+Deviation (30 Nov 2026, plan Section 12): on Weinstock no theta in 70-90 met the limit for DevRef.
+HBML and Persistence are locked under the registered rule; DevRef is run at the fixed fallback
+theta = 70 mg/dL (--descriptive-fallback DevRef=70), reported descriptively only, with no paired
+differences and no interpretation.
+
+Usage: python3 post_review_detector.py --descriptive-fallback DevRef=70
 """
 import argparse
 import csv
@@ -266,7 +271,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default=os.path.join(BASE_DIR, "external_results", "post_review"))
     ap.add_argument("--dev-table", default=os.path.join(BASE_DIR, "overleaf", "tables", "rmse_participant.csv"))
+    ap.add_argument("--descriptive-fallback", action="append", default=[], metavar="DETECTOR=THETA",
+                    help="Deviation of 30 Nov 2026: run DETECTOR at THETA, descriptively, if it has no admissible "
+                         "threshold (e.g. DevRef=70). Not used for HBML or Persistence.")
     a = ap.parse_args()
+    for spec in a.descriptive_fallback:
+        if spec.split("=")[0] not in ("DevRef",):
+            raise SystemExit("A descriptive fallback is allowed only for DevRef (plan Section 12).")
     os.makedirs(a.out, exist_ok=True)
 
     from ExpMethods import aggregators as agg
@@ -318,9 +329,28 @@ def main():
     write(os.path.join(a.out, "s7_locked_thresholds.csv"),
           [dict(detector=d, theta=locked[d], far_limit_per_day=FAR_LIMIT, lock_cohort=LOCK_COHORT,
                 devref_expert=devref if d == "DevRef" else "") for d in DETECTORS])
-    if any(v is None for v in locked.values()):
-        raise SystemExit("No threshold in 70-90 meets the false-notification limit for at least one detector; "
-                         "recorded in s7_locked_thresholds.csv. Stop and report as a deviation.")
+    # Deviation of 30 Nov 2026 (plan Section 12): a detector with no admissible threshold may be run at
+    # a fixed fallback theta, descriptively only (no paired differences, never interpreted). HBML and
+    # Persistence must still lock under the registered rule.
+    fallback = {}
+    for spec in a.descriptive_fallback:
+        d, t = spec.split("=")
+        fallback[d] = float(t)
+    descriptive_dets = set()
+    for d in DETECTORS:
+        if locked[d] is None:
+            if d in fallback:
+                locked[d] = fallback[d]
+                descriptive_dets.add(d)
+                print(f"{d}: no admissible threshold; descriptive fallback theta = {fallback[d]}", flush=True)
+            else:
+                raise SystemExit(f"No threshold in 70-90 meets the false-notification limit for {d}; "
+                                 "recorded in s7_locked_thresholds.csv. Stop and report as a deviation.")
+    write(os.path.join(a.out, "s7_locked_thresholds.csv"),
+          [dict(detector=d, theta=locked[d], far_limit_per_day=FAR_LIMIT, lock_cohort=LOCK_COHORT,
+                devref_expert=devref if d == "DevRef" else "",
+                status="descriptive fallback (no admissible threshold)" if d in descriptive_dets else "locked")
+           for d in DETECTORS])
 
     # ---- apply locked thresholds
     part_rows, cohort_rows, diff_rows, flow_rows = [], [], [], []
@@ -331,12 +361,13 @@ def main():
             per_det[det] = [run_detector(inp, det, locked[det], inp["y"]) for inp in inputs[ds]]
             for inp, c in zip(inputs[ds], per_det[det]):
                 part_rows.append(dict(cohort=ds, id=inp["pid"], detector=det, theta=locked[det], **c))
-            cohort_rows.append(dict(cohort=ds, role=role, detector=det, theta=locked[det],
+            cohort_rows.append(dict(cohort=ds, role="descriptive (fallback threshold)" if det in descriptive_dets else role,
+                                    detector=det, theta=locked[det],
                                     n_participants=len(inputs[ds]), **pooled(per_det[det])))
         fl = {k: sum(inp["flow"][k] for inp in inputs[ds]) for k in inputs[ds][0]["flow"]}
         flow_rows.append(dict(cohort=ds, **fl))
         if ds in EXTERNAL:
-            boots = bootstrap_diffs(per_det)
+            boots = bootstrap_diffs({d: v for d, v in per_det.items() if d not in descriptive_dets})
             point = {d: pooled(per_det[d]) for d in DETECTORS}
             for det, mets in boots.items():
                 for m, vals in mets.items():
