@@ -1,0 +1,8 @@
+platform: Linux-6.17.9-76061709-generic-x86_64-with-glibc2.35
+python: 3.12.12
+processor: x86_64
+cpu_count: 512
+cpu_model: AMD EPYC 9754 128-Core Processor
+engine_version: 2.3
+metadata_records: 30576
+Expert timings are means over participant-configuration records written by the engine; the Hedge update and the DevMix weighted sum are timed on this machine.

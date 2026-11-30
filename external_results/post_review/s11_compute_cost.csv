@@ -1,0 +1,10 @@
+approach,inference_s_per_forecast,refit_s_per_day,note
+HBML,0.02250637762488803,6.160204243573412,seven experts + Hedge update
+DevMix,0.02249044248892209,6.160204243573412,"seven experts + fixed weighted sum, no update"
+single expert: ARIMA,0.0008450196981470378,0.7580577998086278,that expert only
+single expert: ETS,0.0001667004116085443,0.0736091453715057,that expert only
+single expert: NHITS,0.0005289394053335801,0.36548578964045386,that expert only
+single expert: NODE,0.02039116941107793,4.815731415959047,that expert only
+single expert: XGBoost,0.0005252081233681987,0.14732009279377806,that expert only
+single expert: Persistence,6.1622370893822425e-06,0.0,that expert only
+single expert: RunningMean,2.6297376348107445e-05,0.0,that expert only
