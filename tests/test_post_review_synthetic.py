@@ -199,6 +199,64 @@ def test_end_to_end():
     print("end-to-end on synthetic tree: OK")
 
 
+# ----------------------------------------------------------------------------- Sections 8-10.4
+def test_windows_gaps_helpers():
+    import post_review_windows_gaps as wg
+    y = np.full(3000, 100.0)
+    y[1000:1400] = np.nan            # 400-slot gap (> 288) -> ends at 1400
+    y[2000:2200] = np.nan            # 200-slot gap (< 288) -> not long
+    assert wg.gap_ends(y) == [1400]
+    mask = np.isfinite(y)
+    pg = wg.post_gap_mask(len(y), [1400], mask)
+    assert pg.sum() == 288 and pg[1400] and pg[1687] and not pg[1688]
+    fit, post = wg.first_n_mask(mask, 288)
+    assert fit.sum() == 288 and not (fit & post).any() and (fit | post).sum() == mask.sum()
+    d = wg.elapsed_days(3000, 288)
+    assert d[288] == 0 and abs(d[288 + 288 * 3] - 3) < 1e-12
+
+    # reset_predictions == a direct implementation that resets the state before step r
+    rng = np.random.default_rng(10)
+    T, h, start = 2000, 6, 288
+    yy = rng.normal(120, 20, T)
+    yy[rng.random(T) < 0.1] = np.nan
+    F = np.zeros((T, 2))
+
+    def run_fn(F_, L_, y_, st, hz):           # online mean of revealed y, forecast for g + h
+        out = np.zeros(len(y_))
+        s_, n_ = 0.0, 0
+        for g in range(st, len(y_)):
+            if np.isfinite(y_[g]):
+                s_ += y_[g]
+                n_ += 1
+            if g + hz < len(y_):
+                out[g + hz] = s_ / n_ if n_ else 0.0
+        return out
+
+    ends = [700, 1500]
+    got = wg.reset_predictions(run_fn, F, F, yy, start, h, ends)
+    ref = np.zeros(T)
+    s_, n_ = 0.0, 0
+    for g in range(start, T):
+        if g in ends:
+            s_, n_ = 0.0, 0
+        if np.isfinite(yy[g]):
+            s_ += yy[g]
+            n_ += 1
+        if g + h < T:
+            ref[g + h] = s_ / n_ if n_ else 0.0
+    assert np.allclose(got, ref), np.flatnonzero(~np.isclose(got, ref))[:10]
+    print("windows/gaps helpers and weight-reset equivalence: OK")
+
+
+def test_range_mask():
+    import post_review_errors_cost as pec
+    y = np.array([60, 70, 179.9, 180, 250, np.nan])
+    assert list(pec.range_mask(y, -np.inf, 70)) == [True, False, False, False, False, False]
+    assert list(pec.range_mask(y, 70, 180)) == [False, True, True, False, False, False]
+    assert list(pec.range_mask(y, 180, np.inf)) == [False, False, False, True, True, False]
+    print("glucose range masks: OK")
+
+
 def _main():
     test_fit_devmix()
     test_stratified_matches_scipy_single_group()
@@ -209,6 +267,8 @@ def _main():
     test_episode_flow_matches_locked_definition()
     test_detector_logic()
     test_detector_bootstrap_same_resamples()
+    test_windows_gaps_helpers()
+    test_range_mask()
     print("All synthetic checks passed.")
 
 
