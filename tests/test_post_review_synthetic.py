@@ -257,6 +257,60 @@ def test_range_mask():
     print("glucose range masks: OK")
 
 
+# ----------------------------------------------------------------------------- Section 10.1-10.2
+def test_provenance_matching():
+    import io as _io
+    import zipfile as _zf
+    import post_review_provenance as pv
+    NS = pv.NS
+    base = np.datetime64("2023-06-01T00:00:00", "ns").astype("int64")
+    # originals every 5 min at +1 min offset; one pair of readings 2 min apart (to be bin-averaged)
+    to = base + (np.arange(20) * 300 + 60) * NS
+    go = 100.0 + np.arange(20)
+    to = np.r_[to, base + (20 * 300 + 60) * NS, base + (20 * 300 + 180) * NS]
+    go = np.r_[go, 130.0, 134.0]
+    # MetaboNet: on the 5-min grid, one value averaged, one off by 5 mg/dL, one 1 h shifted, one with no original
+    tm = base + np.arange(21) * 300 * NS
+    gm = np.r_[100.0 + np.arange(20), 132.0]
+    gm[3] += 5                                   # value_diff
+    tm = np.r_[tm, base + 3600 * NS + 60 * NS, base + 9999 * 300 * NS]
+    gm = np.r_[gm, 100.0, 50.0]                  # shift_1h (matches the first original 1 h earlier), no_original
+    cat, mt = pv.match_readings(tm, gm, to, go, 1.0)
+    assert list(cat[:3]) == ["matched"] * 3 and cat[3] == "value_diff", cat[:5]
+    assert cat[20] == "bin_average" and cat[21] == "shift_1h" and cat[22] == "no_original", cat[19:]
+    assert mt[0] == to[0] and mt[3] == -1
+    # BrisT1D: compare MetaboNet/18 with mmol/L within 0.1
+    c2, _ = pv.match_readings(np.array([base]), np.array([9.3 * 18]), np.array([base + 60 * NS]), np.array([9.3]), 0.1, 1 / 18)
+    assert c2[0] == "matched"
+    assert pv.time_checks(np.array([3, 1, 2, 2])) == (1, 1)
+    # alignment: target slot 10 and origin slot 4 (h = 6) with original times 6*5 min + 1 min apart
+    slots = np.arange(0, 12)
+    orig = {int(k): int(base + (k * 300 + (60 if k == 10 else 0)) * NS) for k in slots}
+    dev, obs = pv.alignment(slots, orig, [10], 6)
+    assert np.allclose(dev, [1.0]) and obs.all()
+    orig[4] = -1                                   # origin unmatched -> pair dropped
+    dev, _ = pv.alignment(slots, orig, [10], 6)
+    assert len(dev) == 0
+    # loaders on synthetic zips in the published layouts
+    tmp = tempfile.mkdtemp()
+    az = os.path.join(tmp, "AZT1D.zip")
+    with _zf.ZipFile(az, "w") as z:
+        z.writestr("AZT1D 2025/CGM Records/Subject 1/Subject 1.csv",
+                   "EventDateTime,DeviceMode,BolusType,Basal,CorrectionDelivered,TotalBolusInsulinDelivered,FoodDelivered,CarbSize,CGM\n"
+                   "2023-12-08 00:04:00,,,,,,,,151\n2023-12-08 00:06:00,,,0.5,,,,,\n2023-12-08 00:09:00,,,,,,,,152\n")
+        z.writestr("__MACOSX/AZT1D 2025/CGM Records/Subject 1/._Subject 1.csv", "junk")
+    t, g = pv.load_azt1d(az)["1"]
+    assert list(g) == [151.0, 152.0] and len(t) == 2
+    br = os.path.join(tmp, "BrisT1D.zip")
+    with _zf.ZipFile(br, "w") as z:
+        z.writestr("x/device_data/processed_state/P02.csv",
+                   "timestamp,bg,insulin,carbs,hr,dist,steps,cals,activity,device\n"
+                   "2023-06-01 00:01:00,9.3,,,,,,,,Dexcom G6\n2023-06-01 00:05:00,,0.12,,,,,,,Tandem t:slim X2\n")
+    t, g = pv.load_brist1d(br)["P02"]
+    assert list(g) == [9.3]
+    print("provenance matching, alignment and source loaders: OK")
+
+
 def _main():
     test_fit_devmix()
     test_stratified_matches_scipy_single_group()
@@ -269,6 +323,7 @@ def _main():
     test_detector_bootstrap_same_resamples()
     test_windows_gaps_helpers()
     test_range_mask()
+    test_provenance_matching()
     print("All synthetic checks passed.")
 
 
