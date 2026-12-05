@@ -3,11 +3,13 @@
 check horizon alignment (post-review plan Sections 10.1-10.2).
 
 Plan: analysis_plans/post_review_analysis_plan_2026-11-28.md (OSF preregistration
-doi:10.17605/OSF.IO/E4FQM); implementation details in plan Section 12 (1 Dec 2026 entry).
+doi:10.17605/OSF.IO/E4FQM); implementation details in plan Section 12 (1 Dec 2026 and 5 Dec 2026
+entries).
 
 Sources (as downloaded, unmodified):
   AZT1D     Mendeley Data zip (doi:10.17632/gk9m674wcx.1): "CGM Records/Subject N/Subject N.csv",
-            columns EventDateTime, ..., CGM (mg/dL, local Arizona time). Source ID = N.
+            columns EventDateTime, ..., CGM (or "Readings (CGM / BGM)" in Subject 14; mg/dL, local
+            Arizona time). Source ID = N.
   BrisT1D   BrisT1D-Open zip (doi:10.5523/bris.33z5jc8fa6tob21ptrugzqog08):
             "device_data/processed_state/PXX.csv", columns timestamp, bg (mmol/L), ... Source ID = PXX.
   OhioT1DM  XML files under the data use agreement (directory or zip), parsed with
@@ -15,14 +17,17 @@ Sources (as downloaded, unmodified):
 
 Per participant (matched to MetaboNet by source ID):
   * every MetaboNet CGM reading (from the .parquet release, before the engine's clipping) is matched
-    to an original reading within +/-150 s with |difference| <= 1 mg/dL (<= 0.1 mmol/L for BrisT1D,
-    comparing MetaboNet/18 with the original mmol/L value);
+    to an original reading in its 5-min bin window (default --window-mode auto: (t - 300 s, t] for
+    AZT1D right-labelled bins, [t, t + 300 s) for BrisT1D left-labelled bins, and [t - 150 s, t + 150 s]
+    for OhioT1DM; pass --window-mode symmetric to reproduce the initial +/-150 s run) with
+    |difference| <= 1 mg/dL (<= 0.1 mmol/L for BrisT1D, comparing MetaboNet/18.0182 with the original
+    mmol/L value);
   * unmatched readings are classified, in this order, as
-      bin_average  the mean of >= 2 consecutive original readings spanning <= 300 s and lying within
-                   +/-300 s of the MetaboNet time is within the same tolerance;
+      bin_average  the mean of >= 2 originals in the bin (or consecutive originals spanning <= 300 s
+                   within +/-300 s under symmetric mode) is within the same tolerance;
       shift_1h     a matching original exists after shifting by exactly +/-1 h (clock-change check);
-      no_original  no original reading within +/-150 s;
-      value_diff   an original exists within +/-150 s but differs by more than the tolerance;
+      no_original  no original reading in the bin window;
+      value_diff   an original exists in the bin window but differs by more than the tolerance;
   * duplicate timestamps and non-monotone time (in file order) are counted in both sources.
 
 Evaluation targets: the engine's scored targets (scored_mask) are mapped to MetaboNet readings
@@ -72,6 +77,8 @@ WINDOW_S = 150
 BIN_S = 300
 SHIFT_S = 3600
 TOL = {"azt1d": 1.0, "ohiot1dm": 1.0, "brist1d": 0.1}   # in the original unit
+SCALE = {"azt1d": 1.0, "ohiot1dm": 1.0, "brist1d": 1.0 / 18.0182}
+WINDOW_MODE = {"azt1d": "right", "brist1d": "left", "ohiot1dm": "symmetric"}
 PARQUET = {"azt1d": "AZT1D.parquet", "ohiot1dm": "OhioT1DM.parquet", "brist1d": "BrisT1D.parquet"}
 STRATA = {"azt1d": ["azt1d"], "ohiot1dm": ["ohiot1dm"], "brist1d": ["brist1d", "brist1d_15min"]}
 REPLICATION = ["azt1d", "ohiot1dm", "brist1d"]
@@ -101,8 +108,10 @@ def load_azt1d(path):
             m = re.search(r"CGM Records/Subject (\d+)/Subject \d+\.csv$", name)
             if not m or "__MACOSX" in name:
                 continue
-            rows = list(csv.DictReader(io.TextIOWrapper(zf.open(name), encoding="utf-8-sig")))
-            out[m.group(1)] = _series_from_rows([r["EventDateTime"] for r in rows], [r.get("CGM", "") for r in rows])
+            reader = csv.DictReader(io.TextIOWrapper(zf.open(name), encoding="utf-8-sig"))
+            col = "CGM" if reader.fieldnames and "CGM" in reader.fieldnames else "Readings (CGM / BGM)"
+            rows = list(reader)
+            out[m.group(1)] = _series_from_rows([r["EventDateTime"] for r in rows], [r.get(col, "") for r in rows])
     return out
 
 
@@ -172,40 +181,58 @@ def time_checks(t):
     return int(len(t) - len(np.unique(t))), int((d < 0).sum())
 
 
-def match_readings(tm, gm, to, go, tol, scale=1.0):
+def _bin_bounds(to, t, window_mode):
+    """Return (lo, hi) slice bounds in sorted `to` (ns) for MetaboNet timestamp `t` (ns)."""
+    if window_mode == "symmetric":
+        w = WINDOW_S * NS
+        return np.searchsorted(to, t - w, "left"), np.searchsorted(to, t + w, "right")
+    b = BIN_S * NS
+    if window_mode == "right":          # (t - 300 s, t]: right-labelled, right-closed 5-min bin
+        return np.searchsorted(to, t - b, "right"), np.searchsorted(to, t, "right")
+    if window_mode == "left":           # [t, t + 300 s): left-labelled, left-closed 5-min bin
+        return np.searchsorted(to, t, "left"), np.searchsorted(to, t + b, "left")
+    raise ValueError(f"Unknown window_mode: {window_mode!r}")
+
+
+def match_readings(tm, gm, to, go, tol, scale=1.0, window_mode="symmetric"):
     """Match MetaboNet readings (tm ns, gm) to originals (to ns, go). scale converts MetaboNet to the
-    original unit (1/18 for BrisT1D). Returns (category array, matched original time array (ns, -1))."""
+    original unit (1/18.0182 for BrisT1D). window_mode is 'symmetric' ([t-150s, t+150s]), 'right'
+    ((t-300s, t]), or 'left' ([t, t+300s)). Returns (category array, matched original time array (ns, -1))."""
     order = np.argsort(to, kind="stable")
     to, go = np.asarray(to)[order], np.asarray(go)[order]
     vm = np.asarray(gm, float) * scale
     cat = np.empty(len(tm), dtype=object)
     mt = np.full(len(tm), -1, dtype="int64")
-    w, b, s = WINDOW_S * NS, BIN_S * NS, SHIFT_S * NS
+    b, s = BIN_S * NS, SHIFT_S * NS
     for i, (t, v) in enumerate(zip(tm, vm)):
-        lo, hi = np.searchsorted(to, t - w, "left"), np.searchsorted(to, t + w, "right")
+        lo, hi = _bin_bounds(to, t, window_mode)
         cand = np.arange(lo, hi)
         ok = cand[np.abs(go[cand] - v) <= tol + 1e-9]
         if len(ok):
             j = ok[np.argmin(np.abs(to[ok] - t))]
             cat[i], mt[i] = "matched", to[j]
             continue
-        lo2, hi2 = np.searchsorted(to, t - b, "left"), np.searchsorted(to, t + b, "right")
         found = False
-        for a in range(lo2, hi2):
-            for z in range(a + 1, hi2):
-                if to[z] - to[a] > b:
+        if window_mode in ("right", "left"):
+            if hi - lo >= 2 and abs(go[lo:hi].mean() - v) <= tol + 1e-9:
+                found = True
+        else:
+            lo2, hi2 = np.searchsorted(to, t - b, "left"), np.searchsorted(to, t + b, "right")
+            for a in range(lo2, hi2):
+                for z in range(a + 1, hi2):
+                    if to[z] - to[a] > b:
+                        break
+                    if abs(go[a:z + 1].mean() - v) <= tol + 1e-9:
+                        found = True
+                        break
+                if found:
                     break
-                if abs(go[a:z + 1].mean() - v) <= tol + 1e-9:
-                    found = True
-                    break
-            if found:
-                break
         if found:
             cat[i] = "bin_average"
             continue
         shifted = False
         for sh in (s, -s):
-            l3, h3 = np.searchsorted(to, t + sh - w, "left"), np.searchsorted(to, t + sh + w, "right")
+            l3, h3 = _bin_bounds(to, t + sh, window_mode)
             if np.any(np.abs(go[l3:h3] - v) <= tol + 1e-9):
                 shifted = True
         if shifted:
@@ -294,6 +321,8 @@ def main():
     ap.add_argument("--source", required=True, help="Original download (zip, or directory for OhioT1DM).")
     ap.add_argument("--out", default=os.path.join(BASE_DIR, "external_results", "post_review"))
     ap.add_argument("--n-boot", type=int, default=10000)
+    ap.add_argument("--window-mode", default="auto", choices=["auto", "symmetric", "left", "right"],
+                    help="5-min bin matching window ('auto' uses cohort convention: right for azt1d, left for brist1d, symmetric for ohiot1dm).")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -307,10 +336,11 @@ def main():
 
     c = a.cohort
     tol = TOL[c]
-    scale = 1.0 / 18.0 if c == "brist1d" else 1.0
+    scale = SCALE[c]
+    wmode = WINDOW_MODE[c] if a.window_mode == "auto" else a.window_mode
     orig = LOADERS[c](a.source)
     meta = load_metabonet(c)
-    print(f"{c}: {len(orig)} original participants, {len(meta)} MetaboNet participants", flush=True)
+    print(f"{c}: {len(orig)} original participants, {len(meta)} MetaboNet participants (window_mode={wmode})", flush=True)
 
     # ---- reading-level reconciliation
     read_rows, match_by_sid = [], {}
@@ -333,7 +363,7 @@ def main():
             continue
         to, go = orig[sid]
         dup_o, nonmono_o = time_checks(to)
-        cat, mt = match_readings(tm, gm, to, go, tol, scale)
+        cat, mt = match_readings(tm, gm, to, go, tol, scale, window_mode=wmode)
         match_by_sid[sid] = dict(zip((tm // NS).tolist(), mt.tolist()))   # MetaboNet second -> original ns
         counts = {k: int((cat == k).sum()) for k in ("matched", "bin_average", "shift_1h", "no_original", "value_diff")}
         read_rows.append(dict(source_id=sid, dataset=ds, pid=pid, original_found=True, n_metabonet=len(tm),
@@ -438,7 +468,7 @@ def main():
         with open(summ_path, newline="") as f:
             summ = [r for r in csv.DictReader(f) if r["cohort"] != c]
     rr = [r for r in read_rows if r.get("original_found") and r.get("n_metabonet")]
-    summ.append(dict(cohort=c, n_participants=len(rr), n_metabonet_readings=sum(r["n_metabonet"] for r in rr),
+    summ.append(dict(cohort=c, window_mode=wmode, n_participants=len(rr), n_metabonet_readings=sum(r["n_metabonet"] for r in rr),
                      share_readings_matched=sum(r.get("matched", 0) for r in rr) / max(sum(r["n_metabonet"] for r in rr), 1),
                      max_share_scored_targets_unmatched=max_unmatched,
                      full_rerun_required=bool(max_unmatched > 0.05),

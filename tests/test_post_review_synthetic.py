@@ -279,9 +279,35 @@ def test_provenance_matching():
     assert list(cat[:3]) == ["matched"] * 3 and cat[3] == "value_diff", cat[:5]
     assert cat[20] == "bin_average" and cat[21] == "shift_1h" and cat[22] == "no_original", cat[19:]
     assert mt[0] == to[0] and mt[3] == -1
-    # BrisT1D: compare MetaboNet/18 with mmol/L within 0.1
-    c2, _ = pv.match_readings(np.array([base]), np.array([9.3 * 18]), np.array([base + 60 * NS]), np.array([9.3]), 0.1, 1 / 18)
+    # BrisT1D: compare MetaboNet/18.0182 with mmol/L within 0.1, plus asymmetric bin windows
+    c2, _ = pv.match_readings(np.array([base]), np.array([9.3 * 18.0182]), np.array([base + 60 * NS]), np.array([9.3]), 0.1, 1 / 18.0182)
     assert c2[0] == "matched"
+    # Right-labelled (t - 300 s, t] (AZT1D): +240 s before t matches; exact -300 s excluded; 2 readings in bin average
+    cr, mtr = pv.match_readings(
+        np.array([base + 300 * NS, base + 600 * NS, base + 900 * NS]),
+        np.array([110.0, 110.0, 125.0]),
+        np.array([base + 60 * NS, base + 300 * NS, base + 650 * NS, base + 800 * NS]),
+        np.array([110.0, 200.0, 120.0, 130.0]),
+        1.0, window_mode="right",
+    )
+    assert list(cr) == ["matched", "no_original", "bin_average"], cr
+    assert mtr[0] == base + 60 * NS
+    # Left-labelled [t, t + 300 s) (BrisT1D): +240 s after t matches; exact +300 s excluded; 2 readings in bin average
+    cl, mtl = pv.match_readings(
+        np.array([base, base + 300 * NS, base + 600 * NS]),
+        np.array([110.0, 110.0, 125.0]),
+        np.array([base + 240 * NS, base + 600 * NS, base + 650 * NS, base + 800 * NS]),
+        np.array([110.0, 120.0, 130.0, 125.0]),
+        1.0, window_mode="left",
+    )
+    assert list(cl) == ["matched", "no_original", "matched"], cl
+    assert mtl[0] == base + 240 * NS
+    cl_avg, _ = pv.match_readings(
+        np.array([base]), np.array([125.0]),
+        np.array([base + 50 * NS, base + 250 * NS]), np.array([120.0, 130.0]),
+        1.0, window_mode="left",
+    )
+    assert cl_avg[0] == "bin_average"
     assert pv.time_checks(np.array([3, 1, 2, 2])) == (1, 1)
     # alignment: target slot 10 and origin slot 4 (h = 6) with original times 6*5 min + 1 min apart
     slots = np.arange(0, 12)
@@ -298,9 +324,15 @@ def test_provenance_matching():
         z.writestr("AZT1D 2025/CGM Records/Subject 1/Subject 1.csv",
                    "EventDateTime,DeviceMode,BolusType,Basal,CorrectionDelivered,TotalBolusInsulinDelivered,FoodDelivered,CarbSize,CGM\n"
                    "2023-12-08 00:04:00,,,,,,,,151\n2023-12-08 00:06:00,,,0.5,,,,,\n2023-12-08 00:09:00,,,,,,,,152\n")
+        z.writestr("AZT1D 2025/CGM Records/Subject 14/Subject 14.csv",
+                   "EventDateTime,Basal,Readings (CGM / BGM)\n"
+                   "2024-01-13 00:03:00,,128\n2024-01-13 00:08:00,,135\n")
         z.writestr("__MACOSX/AZT1D 2025/CGM Records/Subject 1/._Subject 1.csv", "junk")
-    t, g = pv.load_azt1d(az)["1"]
+    az_out = pv.load_azt1d(az)
+    t, g = az_out["1"]
     assert list(g) == [151.0, 152.0] and len(t) == 2
+    t14, g14 = az_out["14"]
+    assert list(g14) == [128.0, 135.0] and len(t14) == 2
     br = os.path.join(tmp, "BrisT1D.zip")
     with _zf.ZipFile(br, "w") as z:
         z.writestr("x/device_data/processed_state/P02.csv",
