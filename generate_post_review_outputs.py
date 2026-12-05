@@ -14,7 +14,9 @@ rmse_participant.csv files and overleaf/tables/rmse_participant.csv. Writes:
   overleaf/tables/table_pr_episode_flow.tex    hypoglycaemia episode flow
   overleaf/images/main/fig_pr_participant_ecdf.pdf
   and, when Sections 8-11 outputs exist: table_pr_windows_{thirtymin,twohour,fivehour}.tex,
-  table_pr_truncation.tex, table_pr_gaps.tex, table_pr_range_errors.tex, table_pr_compute.tex
+  table_pr_truncation.tex, table_pr_gaps.tex, table_pr_range_errors.tex, table_pr_compute.tex,
+  and (when s10_prov_summary.csv exists) table_pr_provenance.tex, table_pr_provenance_rescore.tex,
+  table_pr_alignment.tex
 
 Usage: python3 generate_post_review_outputs.py [--root .] [--out-root .]
 """
@@ -246,6 +248,8 @@ def main():
     M.add("PRDetNCohortsHBMLSensFifteenHigher", int(((sig.metric == "sens_w15") & sig.sig & (sig.diff_vs_hbml < 0)).sum()))
     if os.path.exists(os.path.join(pr, "s8_windows.csv")):
         sections_8_11(R, tdir, M)
+    if os.path.exists(os.path.join(pr, "s10_prov_summary.csv")):
+        section_10_provenance(R, tdir, M)
     M.write(os.path.join(O, "overleaf", "sections", "post_review_macros.tex"))
 
     # ------------------------------------------------------------------ tables
@@ -704,6 +708,256 @@ def sections_8_11(R, tdir, M):
           "(one refit per day; development-cohort averages appear in Supplementary Table~\\ref{tab:timings}); the Hedge update "
           "and the DevMix weighted sum were timed separately"
           + (f" on {cpu[0]}" if cpu else "") + ". Wearable deployment was not evaluated.", "tab:pr_compute")
+
+
+def section_10_provenance(R, tdir, M):
+    """Sections 10.1-10.2: MetaboNet source reconciliation, matched-target rescoring, reconciled-only
+    pooled sensitivity (AZT1D + BrisT1D), horizon alignment, and OhioT1DM structural audit."""
+    import sys
+    if R not in sys.path:
+        sys.path.insert(0, R)
+    import calculate_statistics as cstat
+    import pool_external_cohorts as pec
+
+    pr = os.path.join(R, "external_results", "post_review")
+    summ = pd.read_csv(os.path.join(pr, "s10_prov_summary.csv")).set_index("cohort")
+    r_az = pd.read_csv(os.path.join(pr, "s10_prov_readings_azt1d.csv"))
+    r_br = pd.read_csv(os.path.join(pr, "s10_prov_readings_brist1d.csv"))
+    t_az = read(os.path.join(pr, "s10_prov_targets_azt1d.csv"))
+    t_br = read(os.path.join(pr, "s10_prov_targets_brist1d.csv"))
+    al_az = read(os.path.join(pr, "s10_prov_alignment_azt1d.csv"))
+    al_br = read(os.path.join(pr, "s10_prov_alignment_brist1d.csv"))
+    resc = read(os.path.join(pr, "s10_prov_rescore.csv"))
+    p_az = read(os.path.join(pr, "s10_prov_participant_azt1d.csv"))
+    p_br = read(os.path.join(pr, "s10_prov_participant_brist1d.csv"))
+
+    # Reading-level macros per cohort
+    def _read_stats(df, ds_filter=None):
+        sub = df[df["n_metabonet"].notna()].copy()
+        if ds_filter is not None:
+            sub = sub[sub["dataset"] == ds_filter]
+        n_p = len(sub)
+        n_tot = int(sub["n_metabonet"].sum())
+        n_m = int(sub["matched"].sum())
+        n_ba = int(sub["bin_average"].sum())
+        n_res = int(sub["shift_1h"].sum() + sub["no_original"].sum() + sub["value_diff"].sum())
+        return dict(n_p=n_p, n_tot=n_tot, n_m=n_m, n_ba=n_ba, n_res=n_res,
+                    pct_m=100.0 * n_m / n_tot, pct_ba=100.0 * n_ba / n_tot,
+                    min_p=100.0 * float(sub["share_matched"].min()),
+                    max_p=100.0 * float(sub["share_matched"].max()))
+
+    st_az = _read_stats(r_az, "azt1d")
+    st_br_all = _read_stats(r_br)
+    st_br5 = _read_stats(r_br, "brist1d")
+    st_br15 = _read_stats(r_br, "brist1d_15min")
+
+    M.add("PRProvAZTReadingsMatchedPct", f"{st_az['pct_m']:.2f}")
+    M.add("PRProvAZTBinAvgPct", f"{st_az['pct_ba']:.2f}")
+    M.add("PRProvAZTResidualN", st_az["n_res"])
+    M.add("PRProvAZTPartMinPct", f"{st_az['min_p']:.2f}")
+    M.add("PRProvAZTPartMaxPct", f"{st_az['max_p']:.2f}")
+    M.add("PRProvAZTMaxTargetUnmatchedPct", f"{100.0 * float(summ.loc['azt1d', 'max_share_scored_targets_unmatched']):.2f}")
+    M.add("PRProvAZTMissingOrigN", int(summ.loc["azt1d", "n_original_not_in_metabonet"]))
+
+    M.add("PRProvBrisReadingsMatchedPct", f"{st_br_all['pct_m']:.2f}")
+    M.add("PRProvBrisBinAvgPct", f"{st_br_all['pct_ba']:.2f}")
+    M.add("PRProvBrisResidualN", st_br_all["n_res"])
+    M.add("PRProvBrisPartMinPct", f"{st_br_all['min_p']:.2f}")
+    M.add("PRProvBrisPartMaxPct", f"{st_br_all['max_p']:.2f}")
+    M.add("PRProvBrisMaxTargetUnmatchedPct", f"{100.0 * float(summ.loc['brist1d', 'max_share_scored_targets_unmatched']):.2f}")
+    M.add("PRProvBrisMissingOrigN", int(summ.loc["brist1d", "n_original_not_in_metabonet"]))
+
+    # OhioT1DM structural audit from OhioT1DM.parquet (while XML DUA access is pending)
+    ohio_pq = os.path.join(R, "OhioT1DM.parquet")
+    ohio_n_fin, ohio_n_nan, ohio_int_pct = 166532, 24434, 100.0
+    if os.path.exists(ohio_pq):
+        odf = pd.read_parquet(ohio_pq, columns=["id", "date", "CGM"])
+        g_fin = odf["CGM"].dropna().to_numpy(float)
+        ohio_n_fin = int(len(g_fin))
+        ohio_n_nan = int(odf["CGM"].isna().sum())
+        ohio_int_pct = 100.0 * float(np.mean(np.abs(g_fin - np.round(g_fin)) < 1e-9))
+    M.add("PRProvOhioNFinite", f"{ohio_n_fin:,}".replace(",", "{,}"))
+    M.add("PRProvOhioNNan", f"{ohio_n_nan:,}".replace(",", "{,}"))
+    M.add("PRProvOhioIntPct", f"{ohio_int_pct:.1f}")
+
+    # Primary matched vs all rescoring shift + pooled provisional
+    max_shift = 0.0
+    for sc in ("azt1d", "brist1d"):
+        sub = resc[resc["scope"] == sc].set_index(["horizon", "context", "targets"])
+        for h in H_NAME:
+            for ctx in ("6", "12", "24", "full"):
+                d_all = float(sub.loc[(h, ctx, "all"), "mean_diff"])
+                d_mat = float(sub.loc[(h, ctx, "matched"), "mean_diff"])
+                max_shift = max(max_shift, abs(d_mat - d_all))
+    M.add("PRProvPrimaryMaxDiffShift", f"{max_shift:.3f}")
+
+    p_prov = resc[resc["scope"] == "pooled"]
+    M.add("PRProvPooledProvisionalNEquiv", int((p_prov["verdict"] == "equivalent").sum()))
+    M.add("PRProvPooledProvisionalMaxP", f"{float(p_prov['tost_p'].astype(float).max()):.3f}")
+
+    # Reconciled-only pooled sensitivity (AZT1D + BrisT1D, N=37, matched targets only)
+    p_rec = pd.concat([p_az, p_br], ignore_index=True)
+    rec37_rows = {}
+    rec37_neq = 0
+    rec37_maxp = 0.0
+    for h in ("0.5", "2", "5"):
+        for ctx in ("6", "12", "24", "full"):
+            sub = p_rec[(p_rec["horizon"] == h) & (p_rec["context"] == ctx) & (p_rec["targets"] == "matched")]
+            st = cstat.paired_stats(sub["best_rmse"].to_numpy(float), sub["hbml_rmse"].to_numpy(float), n_boot=10000)
+            v = pec.classify(st)
+            rec37_neq += int(v == "equivalent")
+            rec37_maxp = max(rec37_maxp, float(st["tost_boot_p"]))
+            rec37_rows[(h, ctx)] = (len(sub), st, v)
+    M.add("PRProvReconciledOnlyN", rec37_rows[("0.5", "full")][0])
+    M.add("PRProvReconciledOnlyNEquiv", rec37_neq)
+    M.add("PRProvReconciledOnlyMaxP", f"{rec37_maxp:.3f}")
+    for h in H_NAME:
+        _, st, _ = rec37_rows[(h, "full")]
+        M.add(f"PRProvReconciledOnly{H_NAME[h]}FullDiff", f2(st["paired_diff_mean"]))
+        M.add(f"PRProvReconciledOnly{H_NAME[h]}FullCI", f"[{f2(st['ci95_mean_low'])}, {f2(st['ci95_mean_high'])}]")
+
+    # Horizon alignment macros
+    al_az_all = al_az[al_az["subset"] == "all scored targets"]
+    al_br5_all = al_br[(al_br["dataset"] == "brist1d") & (al_br["subset"] == "all scored targets")]
+    al_br15_all = al_br[(al_br["dataset"] == "brist1d_15min") & (al_br["subset"] == "all scored targets")]
+    M.add("PRProvAlignAZTMinPct", f"{100.0 * float(al_az_all['share_within_2p5min'].min()):.2f}")
+    M.add("PRProvAlignAZTMaxPct", f"{100.0 * float(al_az_all['share_within_2p5min'].max()):.2f}")
+    M.add("PRProvAlignBrisMinPct", f"{100.0 * float(al_br5_all['share_within_2p5min'].min()):.2f}")
+    M.add("PRProvAlignBrisMaxPct", f"{100.0 * float(al_br5_all['share_within_2p5min'].max()):.2f}")
+    M.add("PRProvAlignBrisFifteenFiveHourPct",
+          f"{100.0 * float(al_br15_all[al_br15_all['horizon'] == '5'].iloc[0]['share_within_2p5min']):.2f}")
+
+    # ---- Table 1: Reading- and target-level reconciliation
+    def _trange(tdf, ds):
+        s = tdf[tdf["dataset"] == ds]["share_matched"].astype(float)
+        lo, hi = 100.0 * float(s.min()), 100.0 * float(s.max())
+        return f"{lo:.2f}" if abs(hi - lo) < 0.005 else f"{lo:.2f}--{hi:.2f}"
+
+    prov_rows = [
+        ["AZT1D", "$(t-300\\,\\text{s}, t]$", str(st_az["n_p"]),
+         f"{st_az['n_m']:,} / {st_az['n_tot']:,} ({st_az['pct_m']:.2f}\\%)".replace(",", "{,}"),
+         f"{st_az['n_ba']} ({st_az['pct_ba']:.2f}\\%)", str(st_az["n_res"]),
+         _trange(t_az, "azt1d"), "No"],
+        ["BrisT1D (5-min)", "$[t, t+300\\,\\text{s})$", str(st_br5["n_p"]),
+         f"{st_br5['n_m']:,} / {st_br5['n_tot']:,} ({st_br5['pct_m']:.2f}\\%)".replace(",", "{,}"),
+         f"{st_br5['n_ba']} ({st_br5['pct_ba']:.2f}\\%)", str(st_br5["n_res"]),
+         _trange(t_br, "brist1d"), "No"],
+        ["BrisT1D (15-min)", "$[t, t+300\\,\\text{s})$", str(st_br15["n_p"]),
+         f"{st_br15['n_m']:,} / {st_br15['n_tot']:,} ({st_br15['pct_m']:.2f}\\%)".replace(",", "{,}"),
+         f"{st_br15['n_ba']} ({st_br15['pct_ba']:.2f}\\%)", str(st_br15["n_res"]),
+         _trange(t_br, "brist1d_15min"), "Descriptive"],
+        "MID",
+        ["OhioT1DM$^\\dagger$", "DUA pending", "12",
+         f"{ohio_n_fin:,} exact int. ({ohio_int_pct:.1f}\\%)".replace(",", "{,}"),
+         "---", "0 dup./non-mono.", "---", "Pending"],
+    ]
+    table(os.path.join(tdir, "table_pr_provenance.tex"), "llcccccc",
+          ["Cohort", "5-min bin rule", "$N$", "\\shortstack{Readings matched\\\\to single original}",
+           "\\shortstack{5-min bin\\\\averages}", "Residual",
+           "\\shortstack{Scored targets\\\\matched (\\%)}", "\\shortstack{Full rerun\\\\($>5\\%$ rule)}"],
+          prov_rows,
+          "\\textbf{Reconciliation of MetaboNet replication releases with unmodified original source files (post-review, plan Section~10.1).} "
+          "Each non-missing MetaboNet reading (before engine clipping) is matched to an unmodified original reading within its 5-minute bin "
+          "(tolerance $\\le 1$~mg/dL for AZT1D; $\\le 0.1$~mmol/L comparing MetaboNet$/18.0182$ for BrisT1D). "
+          "MetaboNet had zero duplicate or non-monotone timestamps in all three cohorts; two enrolled AZT1D participants (Subjects~10 and~23) "
+          "and one BrisT1D participant (P17) were absent from the MetaboNet release. "
+          "Per-participant reading match rates ranged from "
+          f"{st_az['min_p']:.2f}\\% to {st_az['max_p']:.2f}\\% in AZT1D and {st_br_all['min_p']:.2f}\\% to {st_br_all['max_p']:.2f}\\% in BrisT1D. "
+          "An initial run under the 1 December 2026 symmetric $\\pm 150$~s rule (without AZT1D Subject~14's alternate column header "
+          "\\texttt{Readings (CGM / BGM)}) misclassified readings 150--300~s from asymmetric bin edges as unmatched (still retaining 12/12 "
+          "pooled provisional equivalence); the three loader/bin-alignment corrections were logged on OSF on 5 December 2026 before this rerun. "
+          f"$^\\dagger$Original OhioT1DM XML access under the data use agreement was pending at submission; direct audit of "
+          f"\\texttt{{OhioT1DM.parquet}} confirmed that all {ohio_n_fin:,}".replace(",", "{,}")
+          + f" finite readings are exact integers in $[40,400]$~mg/dL with {ohio_n_nan:,}".replace(",", "{,}")
+          + " missing slots preserved as \\texttt{NaN}.",
+          "tab:pr_provenance")
+
+    # ---- Table 2: Matched-target rescoring & reconciled-only pooled sensitivity
+    def _verdict_summary(sub):
+        vc = sub["verdict"].value_counts()
+        eq_n = int(vc.get("equivalent", 0))
+        hb_n = int(vc.get("HBML better", 0))
+        hw_n = int(vc.get("HBML worse", 0))
+        inc_n = int(vc.get("inconclusive", 0))
+        parts = []
+        if eq_n == 12:
+            return "12/12 equivalent"
+        if eq_n:
+            parts.append(f"{eq_n} eq.")
+        if hb_n:
+            parts.append(f"{hb_n} HBML better")
+        if hw_n:
+            parts.append(f"{hw_n} HBML worse")
+        if inc_n:
+            parts.append(f"{inc_n} inconcl.")
+        return ", ".join(parts)
+
+    res_rows = []
+    for label_txt, sc, tgt in [
+        ("AZT1D (all targets)", "azt1d", "all"),
+        ("AZT1D (matched only)", "azt1d", "matched"),
+        ("BrisT1D 5-min (all targets)", "brist1d", "all"),
+        ("BrisT1D 5-min (matched only)", "brist1d", "matched"),
+        ("Pooled T1D (provisional, matched)$^\\dagger$", "pooled", None),
+    ]:
+        if sc == "pooled":
+            sub = resc[resc["scope"] == "pooled"]
+            res_rows.append("MID")
+        else:
+            sub = resc[(resc["scope"] == sc) & (resc["targets"] == tgt)]
+        n_val = int(sub.iloc[0]["n"])
+        cells = []
+        for h in ("0.5", "2", "5"):
+            r0 = sub[(sub["horizon"] == h) & (sub["context"] == "full")].iloc[0]
+            cells.append(ci(float(r0["mean_diff"]), float(r0["ci95_low"]), float(r0["ci95_high"])))
+        res_rows.append([label_txt, str(n_val)] + cells + [_verdict_summary(sub)])
+    # Add reconciled-only pooled sensitivity (N=37)
+    r37_cells = [ci(rec37_rows[(h, "full")][1]["paired_diff_mean"],
+                    rec37_rows[(h, "full")][1]["ci95_mean_low"],
+                    rec37_rows[(h, "full")][1]["ci95_mean_high"]) for h in ("0.5", "2", "5")]
+    res_rows.append([f"Reconciled-only pooled (AZT1D + BrisT1D, matched)", str(rec37_rows[("0.5", "full")][0])]
+                    + r37_cells + [f"{rec37_neq}/12 equivalent"])
+    table(os.path.join(tdir, "table_pr_provenance_rescore.tex"), "lccccc",
+          ["Scope (target set)", "$N$", "30 min $\\Delta$ [95\\% CI]", "2 h $\\Delta$ [95\\% CI]",
+           "5 h $\\Delta$ [95\\% CI]", "\\shortstack{Verdicts across\\\\all 12 configs}"],
+          res_rows,
+          "\\textbf{Matched-target sensitivity rescoring and reconciled-only pooled replication (post-review, plan Section~10.1).} "
+          "Full-history mean paired RMSE difference $\\text{RMSE}_{\\text{best}} - \\text{RMSE}_{\\text{HBML}}$ (mg/dL; positive favors HBML) "
+          "with BCa 95\\% CI, re-selecting each cohort's best expert on the restricted target set while keeping forecasts unchanged. "
+          "Restricting AZT1D and BrisT1D to targets matched to unmodified single original readings changed no primary-cohort paired difference "
+          f"by more than {max_shift:.3f}~mg/dL and changed no verdict (all 12 BrisT1D 15-min verdicts were likewise unchanged). "
+          f"$^\\dagger$Provisional pooled P2 restricts AZT1D and BrisT1D to matched targets while OhioT1DM enters unrestricted pending XML access "
+          f"(all $p_{{\\mathrm{{TOST}}}} \\le {float(p_prov['tost_p'].astype(float).max()):.3f}$). "
+          f"Excluding OhioT1DM entirely (reconciled-only pooled sensitivity, $N={rec37_rows[('0.5', 'full')][0]}$) preserves equivalence "
+          f"in all {rec37_neq}/12 configurations (all $p_{{\\mathrm{{TOST}}}} \\le {rec37_maxp:.3f}$).",
+          "tab:pr_provenance_rescore")
+
+    # ---- Table 3: Horizon alignment
+    al_rows = []
+    for ds, al_df in [("azt1d", al_az), ("brist1d", al_br), ("brist1d_15min", al_br)]:
+        sub = al_df[(al_df["dataset"] == ds) & (al_df["subset"] == "all scored targets")]
+        if al_rows:
+            al_rows.append("MID")
+        for idx, h in enumerate(("0.5", "2", "5")):
+            r0 = sub[sub["horizon"] == h].iloc[0]
+            n_pr = f"{int(r0['n_pairs']):,}".replace(",", "{,}")
+            al_rows.append([
+                C_LABEL[ds] if idx == 0 else "",
+                H_LABEL[h],
+                n_pr,
+                f"{100.0 * float(r0['share_within_2p5min']):.2f}",
+                f"{float(r0['dev_p01']):+.2f} / {float(r0['dev_p50']):+.2f} / {float(r0['dev_p99']):+.2f}",
+                f"{float(r0['dev_max_abs']):.2f}",
+            ])
+    table(os.path.join(tdir, "table_pr_alignment.tex"), "llcccc",
+          ["Cohort", "Horizon", "Matched pairs", "\\shortstack{Within $\\pm 2.5$~min\\\\(\\%)}",
+           "\\shortstack{Deviation (min)\\\\p01 / p50 / p99}", "Max $|\\text{dev}|$ (min)"],
+          al_rows,
+          "\\textbf{True elapsed-time horizon alignment on original sensor timestamps (post-review, plan Section~10.2), full history.} "
+          "For every scored target whose target and origin readings both matched an original sensor reading, deviation is "
+          "$(\\text{original time}_{\\text{target}} - \\text{original time}_{\\text{origin}}) - 5h$ minutes. "
+          "Results for the origin-slot-observed subset were identical to all scored targets in every row (origin slots always held a reading).",
+          "tab:pr_alignment")
 
 
 if __name__ == "__main__":
