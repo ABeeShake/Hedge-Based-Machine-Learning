@@ -39,7 +39,7 @@ ALLOW = [
     r"\b(?:three|four|two) ", r"5--15", r"30 to 60", r"300-second", r"10--14", r"\bn\s*=\s*0\b",
     r"3\.11\.2", r"2\.5\.1", r"1\.0\.6", r"2\.0\.1", r"3\.1\.1", r"3\.0\.5", r"1\.26\.4", r"1\.13\.1", r"2\.2\.2",
     r"\\linewidth", r"\\textwidth", r"width\s*=", r"1/n_", r"q = ", r"\\alpha", r"\\gamma",
-    r"Weinstock 2016", r"sum to 100\\%", r"0\.5\s*(?:hr|h\b)",
+    r"Weinstock 2016", r"sum to 100\\%", r"0\.5\s*(?:hr|h\b)", r"Section~10\.[12]", r"CC BY 4\.0",
 ]
 SKIP_LINE = re.compile(r"\\csvreader|tabular=|table head|table foot|^\s*[A-Za-z.+\d]+=\\|\\includegraphics|\\label\{|\\cmidrule|\\multicolumn")
 

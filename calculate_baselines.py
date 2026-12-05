@@ -218,11 +218,22 @@ def evaluate_baselines(allow_mismatch=False):
     return out
 
 
+def _fmt_p(p):
+    if pd.isna(p):
+        return "---"
+    p = float(p)
+    if p < 1e-3:
+        s = f"{p:.1e}"
+        base, exp = s.split("e")
+        return f"\\ensuremath{{{base}\\times 10^{{{int(exp)}}}}}"
+    return f"{p:.3f}"
+
+
 def generate_latex_table(df, output_tex):
     cols = ["persistence_rmse", "climatology_rmse", "uniform_rmse", "best_expert_rmse", "hbml_rmse"]
-    lines = [r"\begin{table}[htbp]", r"\centering", r"\footnotesize", r"\setlength{\tabcolsep}{3.5pt}",
-             r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}} llcc ccccc c}", r"\toprule",
-             r"Dataset & Hor. & Ctx & $N$ & Persistence & \shortstack{Running\\mean} & \shortstack{Uniform\\ensemble} & \shortstack{Best\\expert} & HBML & \shortstack{HBML vs.\\pers.\ (\%)} \\",
+    lines = [r"\begin{table}[htbp]", r"\centering", r"\scriptsize", r"\setlength{\tabcolsep}{2.2pt}",
+             r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}} llcc ccccc ccc}", r"\toprule",
+             r"Dataset & Hor. & Ctx & $N$ & \shortstack{Persis-\\tence} & \shortstack{Running\\mean} & \shortstack{Uniform\\ens.} & \shortstack{Best\\expert} & HBML & \shortstack{HBML vs.\\pers.\ (\%)} & $p_{\text{pers}}$ & $p_{\text{unif}}$ \\",
              r"\midrule"]
     cur = None
     for _, r in df.iterrows():
@@ -233,12 +244,14 @@ def generate_latex_table(df, output_tex):
         n_str = str(int(r["n"])) if pd.notna(r.get("n")) and int(r["n"]) > 0 else "---"
         vals = [r.get(c, np.nan) for c in cols]
         if all(pd.isna(v) for v in vals):
-            cells = ["---"] * 5 + ["---"]
+            cells = ["---"] * 8
         else:
             lo = np.nanmin(vals)
             cells = [("---" if pd.isna(v) else (f"\\textbf{{{v:.2f}}}" if abs(v - lo) < 5e-3 else f"{v:.2f}")) for v in vals]
             red = r.get("hbml_reduction_vs_persistence_pct", np.nan)
             cells.append("---" if pd.isna(red) else f"{red:+.1f}")
+            cells.append(_fmt_p(r.get("wilcoxon_p_vs_persistence", np.nan)))
+            cells.append(_fmt_p(r.get("wilcoxon_p_vs_uniform", np.nan)))
         lines.append(f"{ds} & {HORIZON_LABEL[r['horizon']]} & {'Full' if r['context'] == 'full' else r['context'] + ' hr'} & {n_str} & "
                      + " & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular*}",
@@ -246,7 +259,8 @@ def generate_latex_table(df, output_tex):
               r"persistence ($\hat{y}_{t+h} = y_t$), the expanding-window running participant mean ($\hat{y}_{t+h} = \bar{y}_{\mathcal{V}_t}$), an "
               r"equally weighted average of the seven constituent experts, the best constituent expert (lowest cohort mean RMSE), and "
               r"HBML. All methods are scored on the same participants and time points. Bold marks the lowest value in "
-              r"each row. The last column is the relative RMSE change of HBML against persistence (positive: HBML lower).}",
+              r"each row. ``HBML vs.\ pers.\ (\%)'' is the relative RMSE reduction of HBML against persistence (positive: HBML lower); "
+              r"$p_{\text{pers}}$ and $p_{\text{unif}}$ are two-sided paired Wilcoxon signed-rank $p$-values comparing HBML against persistence and the uniform ensemble (unadjusted; zero differences dropped).}",
               r"\label{tab:baselines_comparison}", r"\end{table}"]
     with open(output_tex, "w") as f:
         f.write("\n".join(lines) + "\n")

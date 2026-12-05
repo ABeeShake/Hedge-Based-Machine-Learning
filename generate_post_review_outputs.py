@@ -99,6 +99,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=os.path.dirname(os.path.abspath(__file__)))
     ap.add_argument("--out-root", default=None)
+    ap.add_argument("--no-figure", action="store_true", help="Skip regenerating fig_pr_participant_ecdf.pdf")
     a = ap.parse_args()
     R = a.root
     O = a.out_root or R
@@ -277,6 +278,74 @@ def main():
           "Uniform and FTL were computed by the locked evaluation script but excluded from the original plan.",
           "tab:pr_deployable")
 
+    # All seven individual experts on the replication cohorts (from s1_replication_comparators.csv)
+    def _stack2_c(top, bot):
+        return (
+            r"{\renewcommand{\arraystretch}{0.92}\begin{tabular}[c]{@{}c@{}}"
+            f"{top}\\\\\\relax {bot}"
+            r"\end{tabular}}"
+        )
+
+    rep_parts = [(["azt1d", "ohiot1dm"], False), (["brist1d", "pooled"], True)]
+    exp_tex = []
+    for cohorts_grp, is_cont in rep_parts:
+        exp_tex += [
+            r"\begin{table}[htbp]",
+            *([] if not is_cont else [r"\ContinuedFloat"]),
+            r"\centering",
+            r"\scriptsize",
+            r"\setlength{\tabcolsep}{3pt}",
+            r"\renewcommand{\arraystretch}{1.22}",
+            r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}} llcccc}",
+            r"\toprule",
+            r"Cohort & Model & \shortstack{30 min RMSE\\$\Delta$ [95\% CI]} & \shortstack{2 h RMSE\\$\Delta$ [95\% CI]} & \shortstack{5 h RMSE\\$\Delta$ [95\% CI]} & \shortstack{All 12 configs\\better/worse/n.d.} \\",
+            r"\midrule",
+        ]
+        for ci_idx, c in enumerate(cohorts_grp):
+            if ci_idx > 0:
+                exp_tex.append(r"\midrule")
+            csub = s1[s1["cohort"] == c]
+            # Reference HBML row
+            hb_cells = []
+            for h in H_NAME:
+                hr = full(csub)[full(csub)["horizon"] == h]
+                hb_cells.append(f2(hr.iloc[0]["hbml_mean_rmse"], signed=False) if len(hr) else "---")
+            exp_tex.append(f"{C_LABEL[c]} & \\texttt{{HBML}} (ref.) & " + " & ".join(hb_cells) + " & --- \\\\")
+            for e in EXPERTS:
+                esub = csub[csub["comparator"] == e]
+                ecells = []
+                for h in H_NAME:
+                    er = full(esub)[full(esub)["horizon"] == h]
+                    if len(er):
+                        r0 = er.iloc[0]
+                        ecells.append(_stack2_c(f2(r0["comparator_mean_rmse"], signed=False),
+                                                ci(r0["mean_diff"], r0["ci95_low"], r0["ci95_high"])))
+                    else:
+                        ecells.append("---")
+                b, wo, nd = verdict_counts(esub)
+                exp_tex.append(f" & \\texttt{{{e}}} & " + " & ".join(ecells) + f" & {b}/{wo}/{nd} \\\\")
+        if not is_cont:
+            exp_tex += [
+                r"\bottomrule",
+                r"\end{tabular*}",
+                r"\caption{\textbf{All seven constituent experts compared with HBML in the T1D replication cohorts (post-review).} "
+                r"Full-history cohort-mean RMSE (mg/dL, top line) and paired difference $\text{RMSE}_{\text{expert}} - \text{RMSE}_{\text{HBML}}$ "
+                r"with BCa 95\% CI (bottom line; positive favors HBML; pooled estimates resample participants within cohort). "
+                r"Last column: configurations (of 12) whose interval lies above zero, below zero, or includes zero (BrisT1D and Pooled T1D continue below).}",
+                r"\label{tab:pr_replication_experts}",
+                r"\end{table}",
+                "",
+            ]
+        else:
+            exp_tex += [
+                r"\bottomrule",
+                r"\end{tabular*}",
+                r"\caption{\textbf{All seven constituent experts compared with HBML in the T1D replication cohorts (continued: BrisT1D and Pooled T1D).}}",
+                r"\end{table}",
+            ]
+    with open(os.path.join(tdir, "table_pr_replication_experts.tex"), "w") as f:
+        f.write("\n".join(exp_tex) + "\n")
+
     rows = []
     for h in H_NAME:
         for ctx in ["6", "12", "24", "full"]:
@@ -335,10 +404,13 @@ def main():
             dd = s7d[(s7d["cohort"] == c) & (s7d["detector"] == d)]
             if len(dd):
                 g = {m: dd[dd.metric == m].iloc[0] for m in dd.metric}
-                diff = (f"{100 * g['sens_w5'].diff_vs_hbml:+.0f} [{100 * g['sens_w5'].ci95_low:+.0f}, {100 * g['sens_w5'].ci95_high:+.0f}]; "
-                        f"{100 * g['sens_w15'].diff_vs_hbml:+.0f} [{100 * g['sens_w15'].ci95_low:+.0f}, {100 * g['sens_w15'].ci95_high:+.0f}]; "
-                        f"{100 * g['ppv'].diff_vs_hbml:+.0f} [{100 * g['ppv'].ci95_low:+.0f}, {100 * g['ppv'].ci95_high:+.0f}]; "
-                        f"{g['false_per_day'].diff_vs_hbml:+.2f} [{g['false_per_day'].ci95_low:+.2f}, {g['false_per_day'].ci95_high:+.2f}]")
+                l1 = (f"{100 * g['sens_w5'].diff_vs_hbml:+.0f} [{100 * g['sens_w5'].ci95_low:+.0f}, {100 * g['sens_w5'].ci95_high:+.0f}]; "
+                      f"{100 * g['sens_w15'].diff_vs_hbml:+.0f} [{100 * g['sens_w15'].ci95_low:+.0f}, {100 * g['sens_w15'].ci95_high:+.0f}]")
+                l2 = (f"{100 * g['ppv'].diff_vs_hbml:+.0f} [{100 * g['ppv'].ci95_low:+.0f}, {100 * g['ppv'].ci95_high:+.0f}]; "
+                      f"{g['false_per_day'].diff_vs_hbml:+.2f} [{g['false_per_day'].ci95_low:+.2f}, {g['false_per_day'].ci95_high:+.2f}]")
+                diff = (r"{\renewcommand{\arraystretch}{0.92}\begin{tabular}[c]{@{}l@{}}"
+                        f"{l1}\\\\\\relax {l2}"
+                        r"\end{tabular}}")
             else:
                 diff = "---"
             name = {"DevRef": "DevRef$^\\dagger$"}.get(d, d)
@@ -349,7 +421,7 @@ def main():
     table(os.path.join(tdir, "table_pr_detector.tex"), "llcccccl",
           ["Cohort", "Detector", "$\\theta$", "\\shortstack{False\\\\per day}", "\\shortstack{Sens.\\\\$\\ge$5 min (\\%)}",
            "\\shortstack{Sens.\\\\$\\ge$15 min (\\%)}", "PPV (\\%)",
-           "\\shortstack{Persistence $-$ HBML [95\\% CI]:\\\\sens.\\ $\\ge$5; sens.\\ $\\ge$15; PPV (pp); false/day}"], rows,
+           "\\shortstack{Persistence $-$ HBML [95\\% CI]:\\\\top: sens.\\ $\\ge$5; sens.\\ $\\ge$15 / bot: PPV (pp); false/day}"], rows,
           "\\textbf{Chronological 30-minute hypoglycemia detector with thresholds fixed on Weinstock (post-review).} "
           "Each detector's threshold $\\theta$ is the largest value in 70--90~mg/dL whose pooled Weinstock false-notification "
           "rate is $\\le 0.65$ per day, then applied unchanged. Notifications are issued at forecast issue time with a "
@@ -374,6 +446,9 @@ def main():
           "tab:pr_episode_flow")
 
     # ------------------------------------------------------------------ figure
+    if a.no_figure:
+        print(f"Wrote {len(M.lines) - 1} macros and post-review tables under {O}/overleaf (--no-figure)")
+        return
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -624,8 +699,10 @@ def sections_8_11(R, tdir, M):
     cpu = [l.split(":", 1)[1].strip() for l in hw.splitlines() if l.startswith("cpu_model")]
     table(os.path.join(tdir, "table_pr_compute.tex"), "lccl",
           ["Approach", "Inference (ms per forecast)", "Refit (s per day)", "Components"], rows,
-          "\\textbf{Computation cost (post-review).} Mean expert inference and refit times from the engine's timing records "
-          "(one refit per day); the Hedge update and the DevMix weighted sum were timed separately"
+          "\\textbf{Computation cost across all seven cohorts (post-review).} Mean expert inference and refit times across all "
+          "30{,}576 engine metadata records spanning the development, GlucoBench, and multi-month replication cohorts "
+          "(one refit per day; development-cohort averages appear in Supplementary Table~\\ref{tab:timings}); the Hedge update "
+          "and the DevMix weighted sum were timed separately"
           + (f" on {cpu[0]}" if cpu else "") + ". Wearable deployment was not evaluated.", "tab:pr_compute")
 
 

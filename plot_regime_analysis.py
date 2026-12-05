@@ -37,6 +37,7 @@ for var in ["HBML-SFH-Sqrt", "HBML-SFHDF", "HBML-SFH", "HBML (c)", "HBML (d)", "
 
 REGIME_COLORS = {
     "STABLE": "#2ca02c",      # Green
+    "STABLE_OOR": "#17becf",  # Teal
     "RISING": "#ff7f0e",      # Orange
     "FALLING": "#1f77b4",     # Blue
     "HIGHVAR": "#d62728",     # Red
@@ -44,7 +45,7 @@ REGIME_COLORS = {
     "HYPO_TRANS": "#8c564b",  # Brown
 }
 
-REGIME_ORDER = ["STABLE", "RISING", "FALLING", "HIGHVAR", "RECOVERY", "HYPO_TRANS"]
+REGIME_ORDER = ["STABLE", "STABLE_OOR", "RISING", "FALLING", "HIGHVAR", "RECOVERY", "HYPO_TRANS"]
 
 def get_hbml_col(models):
     """Find the HBML column name present in the data."""

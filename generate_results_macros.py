@@ -739,6 +739,76 @@ def generate_macros(strict=False, quiet=False):
         with open(os.path.join(TABLES_DIR, "table_aggregator_ablation.tex"), "w", encoding="utf-8") as f:
             f.write("\n".join(t_lines) + "\n")
 
+        # Full 24-configuration table across all 11 ablation rules
+        all_cells = {}
+        for r in fs_rows:
+            vcode = var_map.get(r["variant"])
+            if not vcode:
+                continue
+            ds_k = dataset_label(r["dataset"])
+            hz_k = horizon_label(r["horizon"])
+            cname = CTX_NAME.get(str(r["context"]).strip().lower(), "Full")
+            m_rmse = to_float(r.get("mean_rmse", ""))
+            if m_rmse is not None:
+                all_cells[(ds_k, hz_k, cname, vcode)] = m_rmse
+        short_hdr = [
+            ("SFHSqrt", r"\shortstack{SFH-\\Sqrt}"),
+            ("SFHDF", r"\shortstack{SFH-\\DF}"),
+            ("CumDecayMax", r"\shortstack{Cum-\\DM}"),
+            ("FTL", "FTL"),
+            ("RecNoShare", r"\shortstack{Rec-\\0}"),
+            ("FSFastDecay", r"\shortstack{FS\\$n^{-2}$}"),
+            ("FSDecay", r"\shortstack{FS\\$n^{-1}$}"),
+            ("FSConstLow", r"\shortstack{FS\\.001}"),
+            ("FSConstMid", r"\shortstack{FS\\.01}"),
+            ("FSConstHigh", r"\shortstack{FS\\.05}"),
+            ("Uniform", "Unif."),
+        ]
+        if prim_code == "SFHDF":
+            short_hdr = [short_hdr[1], short_hdr[2], short_hdr[0]] + short_hdr[3:]
+        all_lines = [
+            r"\begin{table}[htbp]",
+            r"\centering",
+            r"\scriptsize",
+            r"\setlength{\tabcolsep}{2pt}",
+            r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}} ll" + "c" * len(short_hdr) + "}",
+            r"\toprule",
+            "Hor. & Ctx & " + " & ".join(lbl for _, lbl in short_hdr) + r" \\",
+            r"\midrule",
+        ]
+        hz_order = [("ThirtyMin", "0.5 h"), ("TwoHour", "2 h"), ("FiveHour", "5 h")]
+        ctx_order = [("SixHr", "6 h"), ("TwelveHr", "12 h"), ("TwentyFourHr", "24 h"), ("Full", "Full")]
+        for ds_idx, (ds_k, ds_disp) in enumerate([("Weinstock", "Weinstock 2016"), ("Cgmacros", "CGMacros")]):
+            if ds_idx > 0:
+                all_lines.append(r"\midrule")
+            all_lines.append(rf"\multicolumn{{{2 + len(short_hdr)}}}{{l}}{{\textbf{{{ds_disp}}}}} \\")
+            all_lines.append(r"\midrule")
+            for hz_k, hz_disp in hz_order:
+                for cname, c_disp in ctx_order:
+                    vals = [all_cells.get((ds_k, hz_k, cname, vc)) for vc, _ in short_hdr]
+                    valid = [v for v in vals if v is not None]
+                    lo = min(valid) if valid else None
+                    cells = []
+                    for v in vals:
+                        if v is None:
+                            cells.append("---")
+                        elif lo is not None and abs(v - lo) < 5e-3:
+                            cells.append(rf"\textbf{{{v:.2f}}}")
+                        else:
+                            cells.append(f"{v:.2f}")
+                    all_lines.append(f"{hz_disp} & {c_disp} & " + " & ".join(cells) + r" \\")
+        all_lines += [
+            r"\bottomrule",
+            r"\end{tabular*}",
+            r"\caption{\textbf{Full 24-configuration RMSE across all eleven online aggregation rules.} "
+            r"Cohort-mean participant-level RMSE (mg/dL) for every horizon $\times$ context configuration in Weinstock 2016 and CGMacros. "
+            r"Columns match the eleven rules in Supplementary Table~\ref{tab:aggregator_ablation}: \texttt{HBML-SFH-Sqrt} (primary), \texttt{HBML-SFHDF}, \texttt{Cum-DecayMax} (Cum-DM), \texttt{FTL}, \texttt{Rec-NoShare} (Rec-0), recursive Fixed-Share (\texttt{HBML-FS} $\alpha_n=(n+1)^{-2}$, $(n+1)^{-1}$, and constants $0.001, 0.01, 0.05$), and \texttt{Uniform} (Unif.). Bold marks the lowest mean RMSE in each row.}",
+            r"\label{tab:aggregator_ablation_all}",
+            r"\end{table}",
+        ]
+        with open(os.path.join(TABLES_DIR, "table_aggregator_ablation_all.tex"), "w", encoding="utf-8") as f:
+            f.write("\n".join(all_lines) + "\n")
+
     rows = need("hbml_ceg_comparison.csv")
     if rows:
         ceg_vmap = {
