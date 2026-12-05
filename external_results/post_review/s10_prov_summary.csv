@@ -1,0 +1,3 @@
+cohort,window_mode,n_participants,n_metabonet_readings,share_readings_matched,max_share_scored_targets_unmatched,full_rerun_required,n_metabonet_without_original,n_original_not_in_metabonet
+azt1d,right,23,274537,0.9981714668696752,0.0018675890843827814,False,0,2
+brist1d,left,19,795507,0.9992231369428554,0.0007982136478363877,False,0,1
