@@ -6,11 +6,14 @@ Reads external_results/post_review/*.csv (written by post_review_*.py), the lock
 rmse_participant.csv files and overleaf/tables/rmse_participant.csv. Writes:
 
   overleaf/sections/post_review_macros.tex     \\PR... macros used in the text
-  overleaf/tables/table_pr_deployable.tex      DevMix, DevRef, Uniform, FTL vs HBML
+  overleaf/tables/table_pr_deployable.tex      DevMix (incl. BrisT1D 15-min), DevRef, Uniform, FTL vs HBML
   overleaf/tables/table_pr_devmix_weights.tex  fitted DevMix weights
-  overleaf/tables/table_pr_selection.tex       re-selection bootstrap, simultaneous intervals, pooled sensitivity
+  overleaf/tables/table_pr_selection.tex       re-selection bootstrap and simultaneous intervals
+  overleaf/tables/table_pr_pooled_sensitivity.tex  Section 5 stratified & equal-cohort pooled sensitivity
   overleaf/tables/table_pr_distribution.tex    participant-level distributions and interval coverage
   overleaf/tables/table_pr_detector.tex        locked-threshold detector
+  overleaf/tables/table_pr_detector_counts.tex Section 7 full notification classification counts
+  overleaf/tables/table_pr_devref_curve.tex    Section 7 DevRef Weinstock threshold curve (70-90 mg/dL)
   overleaf/tables/table_pr_episode_flow.tex    hypoglycaemia episode flow
   overleaf/images/main/fig_pr_participant_ecdf.pdf
   and, when Sections 8-11 outputs exist: table_pr_windows_{thirtymin,twohour,fivehour}.tex,
@@ -64,6 +67,13 @@ def ci(d, lo, hi):
 
 def pct(x):
     return "---" if not np.isfinite(x) else f"{100 * x:.1f}"
+
+
+def fmt_p(x):
+    if x is None or not np.isfinite(float(x)):
+        return "---"
+    x = float(x)
+    return "$<10^{-4}$" if x <= 1.001e-4 else f"{x:.3f}"
 
 
 class Macros:
@@ -156,7 +166,11 @@ def main():
     for h in H_NAME:
         r = wf[wf["horizon"] == h].iloc[0]
         M.add(f"PRDevMixWeightRunningMean{H_NAME[h]}", f"{float(r['RunningMean']):.2f}")
-    M.add("PRDevMixNDev", int(wf.iloc[0]["n_weinstock"]) + int(wf.iloc[0]["n_cgmacros"]))
+    w30 = wf[wf["horizon"] == "0.5"].iloc[0]
+    w2h = wf[wf["horizon"] == "2"].iloc[0]
+    M.add("PRDevMixNDev", int(w30["n_weinstock"]) + int(w30["n_cgmacros"]))
+    M.add("PRDevMixNDevThirtyMin", int(w30["n_weinstock"]) + int(w30["n_cgmacros"]))
+    M.add("PRDevMixNDevTwoFiveHour", int(w2h["n_weinstock"]) + int(w2h["n_cgmacros"]))
 
     # ------------------------------------------------------------------ Section 1: Uniform, FTL, experts
     pooled1 = s1[s1["cohort"] == "pooled"]
@@ -196,9 +210,12 @@ def main():
     for c in ["weinstock", "cgmacros"] + EXT + ["pooled"]:
         M.add(f"PRReselect{C_NAME[c]}NEquiv", int(eq[eq["cohort"] == c]["eq"].sum()))
     p4 = s4b[s4b["cohort"] == "pooled"]
+    s4b_indiv = s4b[s4b["cohort"] != "pooled"]
     M.add("PRSimulPooledNConfigsAnyExpertBetter", int((p4["n_experts_hbml_worse"] > 0).sum()))
     M.add("PRSimulAllNConfigsAnyExpertBetter", int((s4b["n_experts_hbml_worse"] > 0).sum()))
     M.add("PRSimulAllNConfigs", len(s4b))
+    M.add("PRSimulIndivNConfigsAnyExpertBetter", int((s4b_indiv["n_experts_hbml_worse"] > 0).sum()))
+    M.add("PRSimulIndivNConfigs", len(s4b_indiv))
 
     # ------------------------------------------------------------------ Section 5
     best5 = s5[s5["comparator"] == "best"]
@@ -254,31 +271,40 @@ def main():
 
     # ------------------------------------------------------------------ tables
     rows = []
-    blocks = [("DevMix", s2, EXT + ["pooled"], "DevMix"), ("DevRef", s3, EXT + ["pooled"], "DevRef"),
-              ("Uniform", s1, REP + ["pooled"], "Uniform"), ("FTL", s1, REP + ["pooled"], "FTL")]
+    blocks = [("DevMix", s2, EXT + ["brist1d_15min", "pooled"], "DevMix"),
+              ("DevRef", s3, EXT + ["pooled"], "DevRef"),
+              ("Uniform", s1, REP + ["pooled"], "Uniform"),
+              ("FTL", s1, REP + ["pooled"], "FTL")]
     for title, df, cohorts, comp in blocks:
         if rows:
             rows.append("MID")
         sub = df[df["comparator"] == comp]
         for c in cohorts:
             cc = sub[sub["cohort"] == c]
-            row = [f"{title}" if c == cohorts[0] else "", C_LABEL[c]]
+            lbl = "BrisT1D 15-min (desc.)" if c == "brist1d_15min" else C_LABEL[c]
+            row = [f"{title}" if c == cohorts[0] else "", lbl]
             for h in H_NAME:
                 r = full(cc)[full(cc)["horizon"] == h]
                 row.append(ci(*r.iloc[0][["mean_diff", "ci95_low", "ci95_high"]]) if len(r) else "---")
             b, wo, nd = verdict_counts(cc)
-            row.append(f"{b}/{wo}/{nd}")
+            if comp == "DevRef":
+                n_eq = int(cc["equivalent"].astype(str).str.lower().eq("true").sum())
+                row.append(f"{b}/{wo}/{nd} ({n_eq} eq.)")
+            else:
+                row.append(f"{b}/{wo}/{nd}")
             rows.append(row)
+    devref_by_ctx = ("30 min: 6 h \\texttt{XGBoost}, 12/24 h \\texttt{ETS}, full \\texttt{ARIMA}; "
+                     "2 h: \\texttt{NODE} (all contexts); 5 h: \\texttt{RunningMean} (all contexts)")
     table(os.path.join(tdir, "table_pr_deployable.tex"), "llcccc",
           ["Comparator", "Cohort", "30 min", "2 h", "5 h", "\\shortstack{All 12 configs\\\\better/worse/n.d.}"], rows,
           "\\textbf{Deployable comparators against HBML (post-review).} Full-history mean paired difference "
           "$\\text{RMSE}_{\\text{comparator}} - \\text{RMSE}_{\\text{HBML}}$ (mg/dL; positive favors HBML) with BCa 95\\% "
           "interval; pooled T1D estimates resample participants within cohort. DevMix: one fixed convex mixture per "
-          "horizon and context fitted on Weinstock and CGMacros (participant-equal weights) and applied unchanged. "
-          "DevRef: the expert with the lowest participant-averaged development RMSE (full history: "
-          + ", ".join(f"{H_LABEL[h]} \\texttt{{{sel[(sel.horizon == h) & (sel.context == 'full')].iloc[0]['devref']}}}"
-                      for h in H_NAME)
-          + "). Last column: configurations (of 12) whose interval lies above zero, below zero, or includes zero. "
+          "horizon and context fitted on Weinstock and CGMacros (participant-equal weights; $N=241$ at 30 min, $N=239$ "
+          "at 2 h and 5 h) and applied unchanged, including the descriptive BrisT1D 15-minute stratum. "
+          f"DevRef: the expert with the lowest participant-averaged development RMSE ({devref_by_ctx}); parenthetical "
+          "counts show configurations meeting bootstrap TOST equivalence within $\\pm 1$~mg/dL. "
+          "Last column: configurations (of 12) whose 95\\% interval lies above zero, below zero, or includes zero. "
           "Uniform and FTL were computed by the locked evaluation script but excluded from the original plan.",
           "tab:pr_deployable")
 
@@ -368,7 +394,7 @@ def main():
             n_eq = int(eq[eq["cohort"] == c]["eq"].sum())
             rows.append([C_LABEL[c] if h == "0.5" else "", H_LABEL[h], f2(r["estimate"]),
                          f"[{f2(r['pct90_low'])}, {f2(r['pct90_high'])}]", f"[{f2(r['pct95_low'])}, {f2(r['pct95_high'])}]",
-                         f"{r['tost_p']:.3f}", f"{n_eq}/12" if h == "0.5" else "",
+                         fmt_p(r["tost_p"]), f"{n_eq}/12" if h == "0.5" else "",
                          f"{int(q['n_experts_hbml_better'])}/{int(q['n_experts_hbml_worse'])}/{int(q['n_experts_not_distinguishable'])}"])
     table(os.path.join(tdir, "table_pr_selection.tex"), "llcccccc",
           ["Cohort", "Horizon", "Estimate", "90\\% interval", "95\\% interval", "$p_{\\mathrm{TOST}}$",
@@ -380,6 +406,42 @@ def main():
           "$\\text{RMSE}_{\\text{expert}} - \\text{RMSE}_{\\text{HBML}}$ lies above zero (HBML better), below zero, or "
           "includes zero. Pooled T1D: AZT1D, OhioT1DM and BrisT1D, each participant against their own cohort's best expert.",
           "tab:pr_selection")
+
+    # Section 5: Pooled-estimand sensitivity (stratified participant-weighted vs equal-cohort-weighted vs unstratified)
+    s5_rows = []
+    comp_lbls = [("best", "Hindsight-best"), ("DevMix", "DevMix"), ("DevRef", "DevRef"),
+                 ("Uniform", "\\texttt{Uniform}"), ("FTL", "\\texttt{FTL}")]
+    for comp, clbl in comp_lbls:
+        if s5_rows:
+            s5_rows.append("MID")
+        for wgt, wlbl in (("participant", "Stratified (participant)"), ("equal_cohort", "Equal cohort")):
+            sub = s5[(s5["comparator"] == comp) & (s5["weighting"] == wgt)]
+            n_eq = int(sub["equivalent"].astype(str).str.lower().eq("true").sum())
+            cells = []
+            pvals = []
+            for h in ("0.5", "2", "5"):
+                r0 = full(sub)[full(sub)["horizon"] == h].iloc[0]
+                cells.append(ci(float(r0["mean_diff"]), float(r0["ci95_low"]), float(r0["ci95_high"])))
+                pvals.append(fmt_p(r0["tost_p"]))
+            s5_rows.append([clbl if wgt == "participant" else "", wlbl] + cells + [f"{n_eq}/12", " / ".join(pvals)])
+            if comp == "best" and wgt == "participant":
+                ucells, upvals = [], []
+                for h in ("0.5", "2", "5"):
+                    r0 = full(sub)[full(sub)["horizon"] == h].iloc[0]
+                    ucells.append(ci(float(r0["mean_diff"]), float(r0["original_unstratified_ci95_low"]),
+                                     float(r0["original_unstratified_ci95_high"])))
+                    upvals.append(fmt_p(r0["original_tost_p"]))
+                s5_rows.append(["", "Original unstratified"] + ucells + ["12/12", " / ".join(upvals)])
+    table(os.path.join(tdir, "table_pr_pooled_sensitivity.tex"), "llccccc",
+          ["Comparator", "Weighting / bootstrap", "30 min $\\Delta$ [95\\% CI]", "2 h $\\Delta$ [95\\% CI]",
+           "5 h $\\Delta$ [95\\% CI]", "\\shortstack{Equiv.\\\\(all 12)}",
+           "\\shortstack{Full-history $p_{\\mathrm{TOST}}$\\\\30m / 2h / 5h}"], s5_rows,
+          "\\textbf{Pooled T1D estimand sensitivity (post-review, plan Section~5).} Full-history pooled paired RMSE "
+          "differences $\\text{RMSE}_{\\text{comparator}} - \\text{RMSE}_{\\text{HBML}}$ (mg/dL; $N=49$: AZT1D 23, "
+          "OhioT1DM 12, BrisT1D 14) comparing cohort-stratified participant-weighted resampling (weights 23/49, 12/49, "
+          "14/49), equal-cohort weighting (weights 1/3 each), and the original unstratified P2 bootstrap for the "
+          "hindsight-best expert. Bootstrap TOST tests equivalence within $\\pm 1$~mg/dL (10{,}000 resamples).",
+          "tab:pr_pooled_sensitivity")
 
     rows = []
     for c in ["weinstock", "cgmacros", "hall", "dubosson", "azt1d", "ohiot1dm", "brist1d"]:
@@ -446,8 +508,64 @@ def main():
           ["Cohort", "Low runs", "Merged", "$\\ge$15 min", "Left-censored", "Not evaluable", "Evaluable"], rows,
           "\\textbf{Hypoglycemia episode flow, 30-minute horizon, full history.} Runs of readings $<70$~mg/dL, merged when "
           "less than 30 minutes apart, kept if they contain at least three low readings, excluded if left-censored (onset "
-          "unknown), and evaluable if at least one forecast was issued in the 30 minutes plus horizon before onset.",
+          "unknown), and evaluable under the chronological detector if at least one forecast was issued in the 30 minutes "
+          "plus horizon before onset (this differs slightly from the scored-target evaluability count in Supplementary "
+          "Tables~\\ref{tab:hypoglycemia_events} and~\\ref{tab:t1d_replication_hypo}: 2{,}074 vs 2{,}062 in Weinstock, "
+          "253 vs 252 in Hall~2018, and 1{,}382 vs 1{,}381 in BrisT1D).",
           "tab:pr_episode_flow")
+
+    # Section 7: Full notification classification counts (late, unassessable, duplicate, early true, false)
+    dc_rows = []
+    for c in ["weinstock", "cgmacros"] + EXT:
+        if dc_rows:
+            dc_rows.append("MID")
+        for d in ("HBML", "Persistence", "DevRef"):
+            r = s7c[(s7c["cohort"] == c) & (s7c["detector"] == d)].iloc[0]
+            name = {"DevRef": "DevRef$^\\dagger$"}.get(d, d)
+            dc_rows.append([
+                C_LABEL[c] if d == "HBML" else "", name, f"{float(r['theta']):.0f}",
+                f"{int(round(r['early_true'])):,}".replace(",", "{,}"),
+                f"{int(round(r['duplicate_true'])):,}".replace(",", "{,}"),
+                f"{int(round(r['late'])):,}".replace(",", "{,}"),
+                f"{int(round(r['unassessable'])):,}".replace(",", "{,}"),
+                f"{int(round(r['false'])):,}".replace(",", "{,}"),
+                f"{int(round(r['n_notifications'])):,}".replace(",", "{,}"),
+                f"{float(r['days']):.1f}",
+            ])
+    table(os.path.join(tdir, "table_pr_detector_counts.tex"), "llcccccccc",
+          ["Cohort", "Detector", "$\\theta$", "Early true", "Duplicate", "Late", "Unassessable",
+           "False", "Total", "Days"], dc_rows,
+          "\\textbf{Chronological detector notification classification counts (post-review, plan Section~7).} "
+          "Complete breakdown of all notifications issued at the Weinstock-locked thresholds ($\\theta=74$~mg/dL for HBML, "
+          "77~mg/dL for Persistence; $^\\dagger$70~mg/dL descriptive fallback for DevRef) into early true, duplicate true, "
+          "late (issued inside an active episode), unassessable ($<50\\%$ real readings in the prediction window), and false, "
+          "alongside follow-up days with forecasts available.",
+          "tab:pr_detector_counts")
+
+    # Section 7 deviation: DevRef Weinstock threshold curve (70-90 mg/dL) in compact 2-column-group layout
+    dr_c = s7curve[s7curve["detector"] == "DevRef"].sort_values("theta").reset_index(drop=True)
+    left_c, right_c = dr_c.iloc[:11].reset_index(drop=True), dr_c.iloc[11:].reset_index(drop=True)
+    cv_rows = []
+    for i in range(len(left_c)):
+        rl = left_c.iloc[i]
+        lcells = [f"{int(rl['theta'])}", f"{rl['false_per_day']:.2f}", pct(rl["sens_w5"]),
+                  pct(rl["sens_w15"]), pct(rl["ppv"])]
+        if i < len(right_c):
+            rr = right_c.iloc[i]
+            rcells = [f"{int(rr['theta'])}", f"{rr['false_per_day']:.2f}", pct(rr["sens_w5"]),
+                      pct(rr["sens_w15"]), pct(rr["ppv"])]
+        else:
+            rcells = ["", "", "", "", ""]
+        cv_rows.append(lcells + rcells)
+    table(os.path.join(tdir, "table_pr_devref_curve.tex"), "ccccc|ccccc",
+          ["$\\theta$", "False/d", "Sens.$\\ge$5", "Sens.$\\ge$15", "PPV",
+           "$\\theta$", "False/d", "Sens.$\\ge$5", "Sens.$\\ge$15", "PPV"], cv_rows,
+          "\\textbf{DevRef (\\texttt{ARIMA}) Weinstock threshold curve across $\\theta = 70$--$90$~mg/dL (post-review, "
+          "plan Section~7 and 30 November 2026 OSF deviation).} Pooled Weinstock false notifications per day, pre-onset "
+          "sensitivity ($\\ge 5$ and $\\ge 15$~min, \\%), and event PPV (\\%). Because the false-notification rate already "
+          "exceeds the preregistered 0.65/day ceiling at $\\theta = 70$~mg/dL (0.77/day) and rises monotonically to "
+          "2.63/day at 90~mg/dL, no admissible threshold existed and DevRef is shown at 70~mg/dL descriptively.",
+          "tab:pr_devref_curve")
 
     # ------------------------------------------------------------------ figure
     if a.no_figure:
@@ -530,6 +648,8 @@ def sections_8_11(R, tdir, M):
     early = win[(win.window == "0-3d")]
     sig_dm_better = early[(early.comp == "DevMix") & (early.ci95_high.astype(float) < 0)]
     M.add("PRWinEarlyDevMixBetterThirtyMinN", int((sig_dm_better.horizon == "0.5").sum()))
+    M.add("PRWinEarlyDevMixBetterExtThirtyMinN", int(((sig_dm_better.horizon == "0.5") & (~sig_dm_better.cohort.isin(["weinstock", "cgmacros"]))).sum()))
+    M.add("PRWinEarlyDevMixLowerPtThirtyMinN", int(((early.comp == "DevMix") & (early.horizon == "0.5") & (early.mean_diff.astype(float) < 0)).sum()))
     M.add("PRWinEarlyDevMixBetterFiveHourN", int((sig_dm_better.horizon == "5").sum()))
     sig_best_better5 = early[(early.comp == "best") & (early.horizon == "5") & (early.ci95_high.astype(float) < 0)]
     M.add("PRWinEarlyBestBetterFiveHourN", len(sig_best_better5))
@@ -579,6 +699,7 @@ def sections_8_11(R, tdir, M):
             dmax = max(dmax, abs(float(u["mean_diff"]) - float(r["mean_diff"])))
             vchg += int(u["verdict"] != r["verdict"])
     M.add("PRUnclipMaxChange", f"{dmax:.3f}")
+    M.add("PRUnclipMaxChangeDisplay", "$<0.001$" if dmax < 0.0005 else f"{dmax:.3f}")
     M.add("PRUnclipNVerdictChanges", vchg)
     M.add("PRUnclipNTargetsMin", int(unc.n_scored_targets_changed.astype(int).min()))
     M.add("PRUnclipNTargetsMax", int(unc.n_scored_targets_changed.astype(int).max()))
@@ -618,8 +739,12 @@ def sections_8_11(R, tdir, M):
                 if rr["best"] is None or int(rr["best"]["n"]) == 0:
                     continue
                 bname = str(rr["best"]["comparator"]).split(":")[1]
-                rows.append([f"{C_LABEL[c]} (\\texttt{{{bname}}})" if first else "", WINDOW_LABEL[w], str(int(rr["best"]["n"]))]
-                            + [cin(rr[k]) for k in ("best", "Uniform", "DevMix", "Personal")])
+                n_best = int(rr["best"]["n"])
+                pers_cell = cin(rr["Personal"])
+                if rr["Personal"] is not None and int(rr["Personal"]["n"]) not in (0, n_best) and int(rr["Personal"]["n"]) >= 5:
+                    pers_cell += f" ($n={int(rr['Personal']['n'])}$)"
+                rows.append([f"{C_LABEL[c]} (\\texttt{{{bname}}})" if first else "", WINDOW_LABEL[w], str(n_best),
+                             cin(rr["best"]), cin(rr["Uniform"]), cin(rr["DevMix"]), pers_cell])
                 first = False
             rows.append("MID")
         rows = rows[:-1]
@@ -627,32 +752,32 @@ def sections_8_11(R, tdir, M):
               ["Cohort (best expert)", "Window", "$N$", "Best expert", "\\texttt{Uniform}", "DevMix", "Frozen personal"], rows,
               f"\\textbf{{Elapsed-time windows, {H_LABEL[h]} horizon, full history (post-review, exploratory).}} Mean paired "
               "difference $\\text{RMSE}_{\\text{comparator}} - \\text{RMSE}_{\\text{HBML}}$ (mg/dL; positive favors HBML) "
-              "with BCa 95\\% interval on scored targets in each window after burn-in; a participant enters a window with "
-              "$\\ge 72$ targets there. Best expert: the whole-record hindsight-best expert. Frozen personal weights are "
-              "fitted on each participant's first 288 scored targets and compared with HBML on later targets only. "
-              "Windows with fewer than five participants show the estimate only.",
+              "with BCa 95\\% interval on scored targets in each window counted on the 5-minute grid from row 288 "
+              "($(t - 288)/288$ days, plan Section~12); a participant enters a window with $\\ge 72$ targets there. "
+              "Best expert: the whole-record hindsight-best expert. Frozen personal weights are fitted on each "
+              "participant's first 288 scored targets and compared with HBML on later targets only (inline $n$ shown "
+              "when fewer participants qualify than in $N$). Windows with fewer than five participants show the estimate only.",
               f"tab:pr_windows_{H_NAME[h].lower()}")
 
     rows = []
     for _, r in tr.iterrows():
         rows.append([C_LABEL[r["cohort"]], H_LABEL[r["horizon"]], f"{int(r['n'])}", f"\\texttt{{{r['truncated_best']}}}",
                      f"\\texttt{{{r['whole_record_best']}}}", ci(float(r["mean_diff"]), float(r["ci95_low"]), float(r["ci95_high"])),
-                     f"{float(r['tost_p']):.3f}", f"{int(float(r['n_hbml_better']))}/{int(float(r['n_hbml_worse']))}"])
+                     fmt_p(r["tost_p"]), f"{int(float(r['n_hbml_better']))}/{int(float(r['n_hbml_worse']))}"])
     table(os.path.join(tdir, "table_pr_truncation.tex"), "llcccccc",
           ["Cohort", "Horizon", "$N$", "\\shortstack{Best expert\\\\(truncated)}", "\\shortstack{Best expert\\\\(whole record)}",
            "\\shortstack{$D$ [95\\% CI]}", "$p_{\\mathrm{TOST}}$", "\\shortstack{Participants\\\\HBML better/worse}"], rows,
           "\\textbf{Records truncated to the first 3 days after burn-in (post-review, exploratory), full history.} Every record "
-          "except Dubosson was restricted to scored targets in the first 3 days after burn-in, matching Dubosson's typical "
-          "feedback; participants need $\\ge 288$ scored targets in that window. $D = \\text{RMSE}_{\\text{best}} - "
-          "\\text{RMSE}_{\\text{HBML}}$ against the best expert re-selected on the truncated data; bootstrap TOST within "
-          "$\\pm 1$~mg/dL. Forecasts are causal, so they equal those of truncated runs.", "tab:pr_truncation")
+          "except Dubosson was restricted to scored targets in $[0, 3)$ days counted from grid row 288 (plan Section~12), "
+          "matching Dubosson's typical feedback; participants need $\\ge 288$ scored targets in that window. "
+          "$D = \\text{RMSE}_{\\text{best}} - \\text{RMSE}_{\\text{HBML}}$ against the best expert re-selected on the "
+          "truncated data; bootstrap TOST within $\\pm 1$~mg/dL. Forecasts are causal, so they equal those of truncated runs.",
+          "tab:pr_truncation")
 
     rows = []
     for c in ("weinstock", "brist1d"):
         for h in H_NAME:
             g = gap[(gap.cohort == c) & (gap.horizon == h)]
-            pm = {("HBML" if m == "HBML" else ("best" if m.startswith("best:") else "Uniform")): r
-                  for m, r in zip(g["method"], [r for _, r in g.iterrows()]) if True}
             post_other = {k: r for k, r in ((("HBML" if r["method"] == "HBML" else ("best" if r["method"].startswith("best:") else "Uniform")), r)
                                              for _, r in g[g.contrast.str.startswith("post-gap")].iterrows())}
             vs = {k: r for k, r in ((("best" if r["method"].startswith("best:") else "Uniform"), r)
@@ -701,12 +826,15 @@ def sections_8_11(R, tdir, M):
                      f"{1000 * r['inference_s_per_forecast']:.3f}", f"{r['refit_s_per_day']:.2f}", r["note"]])
     hw = open(os.path.join(pr, "s11_hardware.txt")).read()
     cpu = [l.split(":", 1)[1].strip() for l in hw.splitlines() if l.startswith("cpu_model")]
+    mrec = [int(l.split(":", 1)[1].strip()) for l in hw.splitlines() if l.startswith("metadata_records")]
+    mrec_s = f"{mrec[0]:,}".replace(",", "{,}") if mrec else "30{,}576"
+    nfiles_s = f"{mrec[0] // 7:,}".replace(",", "{,}") if mrec else "4{,}368"
     table(os.path.join(tdir, "table_pr_compute.tex"), "lccl",
           ["Approach", "Inference (ms per forecast)", "Refit (s per day)", "Components"], rows,
-          "\\textbf{Computation cost across all seven cohorts (post-review).} Mean expert inference and refit times across all "
-          "30{,}576 engine metadata records spanning the development, GlucoBench, and multi-month replication cohorts "
-          "(one refit per day; development-cohort averages appear in Supplementary Table~\\ref{tab:timings}); the Hedge update "
-          "and the DevMix weighted sum were timed separately"
+          f"\\textbf{{Computation cost across all simulated cohorts (post-review).}} Mean expert inference and refit times across all "
+          f"{mrec_s} engine expert-metadata records ({nfiles_s} participant--configuration runs $\\times$ 7 experts spanning "
+          "development, GlucoBench, replication, and BrisT1D 15-minute simulations; one refit per day; development-cohort "
+          "averages appear in Supplementary Table~\\ref{tab:timings}); the Hedge update and the DevMix weighted sum were timed separately"
           + (f" on {cpu[0]}" if cpu else "") + ". Wearable deployment was not evaluated.", "tab:pr_compute")
 
 
@@ -760,6 +888,7 @@ def section_10_provenance(R, tdir, M):
     M.add("PRProvAZTMissingOrigN", int(summ.loc["azt1d", "n_original_not_in_metabonet"]))
 
     M.add("PRProvBrisReadingsMatchedPct", f"{st_br_all['pct_m']:.2f}")
+    M.add("PRProvBrisFiveReadingsMatchedPct", f"{st_br5['pct_m']:.2f}")
     M.add("PRProvBrisBinAvgPct", f"{st_br_all['pct_ba']:.2f}")
     M.add("PRProvBrisResidualN", st_br_all["n_res"])
     M.add("PRProvBrisPartMinPct", f"{st_br_all['min_p']:.2f}")
@@ -769,13 +898,22 @@ def section_10_provenance(R, tdir, M):
 
     # OhioT1DM structural audit from OhioT1DM.parquet (while XML DUA access is pending)
     ohio_pq = os.path.join(R, "OhioT1DM.parquet")
-    ohio_n_fin, ohio_n_nan, ohio_int_pct = 166532, 24434, 100.0
+    ohio_n_part, ohio_n_fin, ohio_n_nan, ohio_int_pct = 12, 166532, 24434, 100.0
+    ohio_dup, ohio_nonmono, ohio_gmin, ohio_gmax = 0, 0, 40, 400
     if os.path.exists(ohio_pq):
         odf = pd.read_parquet(ohio_pq, columns=["id", "date", "CGM"])
+        ohio_n_part = int(odf["id"].nunique())
         g_fin = odf["CGM"].dropna().to_numpy(float)
         ohio_n_fin = int(len(g_fin))
         ohio_n_nan = int(odf["CGM"].isna().sum())
         ohio_int_pct = 100.0 * float(np.mean(np.abs(g_fin - np.round(g_fin)) < 1e-9))
+        ohio_gmin, ohio_gmax = int(round(float(g_fin.min()))), int(round(float(g_fin.max())))
+        ohio_dup = ohio_nonmono = 0
+        for _, grp in odf.groupby("id"):
+            ts = pd.to_datetime(grp["date"]).to_numpy(dtype="datetime64[ns]").astype("int64")
+            if len(ts) >= 2:
+                ohio_dup += int(len(ts) - len(np.unique(ts)))
+                ohio_nonmono += int((np.diff(ts) < 0).sum())
     M.add("PRProvOhioNFinite", f"{ohio_n_fin:,}".replace(",", "{,}"))
     M.add("PRProvOhioNNan", f"{ohio_n_nan:,}".replace(",", "{,}"))
     M.add("PRProvOhioIntPct", f"{ohio_int_pct:.1f}")
@@ -798,6 +936,7 @@ def section_10_provenance(R, tdir, M):
     # Reconciled-only pooled sensitivity (AZT1D + BrisT1D, N=37, matched targets only)
     p_rec = pd.concat([p_az, p_br], ignore_index=True)
     rec37_rows = {}
+    rec37_csv = []
     rec37_neq = 0
     rec37_maxp = 0.0
     for h in ("0.5", "2", "5"):
@@ -808,6 +947,11 @@ def section_10_provenance(R, tdir, M):
             rec37_neq += int(v == "equivalent")
             rec37_maxp = max(rec37_maxp, float(st["tost_boot_p"]))
             rec37_rows[(h, ctx)] = (len(sub), st, v)
+            rec37_csv.append(dict(scope="pooled_reconciled_only", targets="matched: azt1d,brist1d only",
+                                  horizon=h, context=ctx, n=len(sub), best_expert="own cohort",
+                                  mean_diff=st["paired_diff_mean"], ci95_low=st["ci95_mean_low"],
+                                  ci95_high=st["ci95_mean_high"], tost_p=st["tost_boot_p"], verdict=v))
+    pd.DataFrame(rec37_csv).to_csv(os.path.join(pr, "s10_prov_reconciled_only.csv"), index=False)
     M.add("PRProvReconciledOnlyN", rec37_rows[("0.5", "full")][0])
     M.add("PRProvReconciledOnlyNEquiv", rec37_neq)
     M.add("PRProvReconciledOnlyMaxP", f"{rec37_maxp:.3f}")
@@ -847,29 +991,31 @@ def section_10_provenance(R, tdir, M):
          f"{st_br15['n_ba']} ({st_br15['pct_ba']:.2f}\\%)", str(st_br15["n_res"]),
          _trange(t_br, "brist1d_15min"), "Descriptive"],
         "MID",
-        ["OhioT1DM$^\\dagger$", "DUA pending", "12",
+        ["OhioT1DM$^\\dagger$", "DUA pending", str(ohio_n_part),
          f"{ohio_n_fin:,} exact int. ({ohio_int_pct:.1f}\\%)".replace(",", "{,}"),
-         "---", "0 dup./non-mono.", "---", "Pending"],
+         "---", f"{ohio_dup} dup./{ohio_nonmono} non-mono.", "---", "Pending"],
     ]
     table(os.path.join(tdir, "table_pr_provenance.tex"), "llcccccc",
-          ["Cohort", "5-min bin rule", "$N$", "\\shortstack{Readings matched\\\\to single original}",
+          ["Cohort", "5-min bin rule", "$N$", "\\shortstack{Readings matched\\\\within tolerance}",
            "\\shortstack{5-min bin\\\\averages}", "Residual",
            "\\shortstack{Scored targets\\\\matched (\\%)}", "\\shortstack{Full rerun\\\\($>5\\%$ rule)}"],
           prov_rows,
           "\\textbf{Reconciliation of MetaboNet replication releases with unmodified original source files (post-review, plan Section~10.1).} "
-          "Each non-missing MetaboNet reading (before engine clipping) is matched to an unmodified original reading within its 5-minute bin "
-          "(tolerance $\\le 1$~mg/dL for AZT1D; $\\le 0.1$~mmol/L comparing MetaboNet$/18.0182$ for BrisT1D). "
-          "MetaboNet had zero duplicate or non-monotone timestamps in all three cohorts; two enrolled AZT1D participants (Subjects~10 and~23) "
-          "and one BrisT1D participant (P17) were absent from the MetaboNet release. "
-          "Per-participant reading match rates ranged from "
+          "Each non-missing MetaboNet reading (before engine clipping) is matched within tolerance ($\\le 1$~mg/dL for AZT1D; "
+          "$\\le 0.1$~mmol/L comparing MetaboNet$/18.0182$ for BrisT1D) to an unmodified original sensor reading in its 5-minute bin "
+          "(bins holding multiple readings within $2\\times$ tolerance whose mean matches one constituent within tolerance are counted "
+          "as matched; remaining multi-reading bin means are counted as 5-min bin averages). "
+          "MetaboNet had zero duplicate or non-monotone timestamps in all three cohorts; two of 25 original AZT1D participants "
+          "(Subjects~10 and~23) and one of 20 publicly released BrisT1D-Open participants (P17; 24 enrolled originally) were absent "
+          "from the MetaboNet release. Per-participant reading match rates ranged from "
           f"{st_az['min_p']:.2f}\\% to {st_az['max_p']:.2f}\\% in AZT1D and {st_br_all['min_p']:.2f}\\% to {st_br_all['max_p']:.2f}\\% in BrisT1D. "
           "An initial run under the 1 December 2026 symmetric $\\pm 150$~s rule (without AZT1D Subject~14's alternate column header "
           "\\texttt{Readings (CGM / BGM)}) misclassified readings 150--300~s from asymmetric bin edges as unmatched (still retaining 12/12 "
           "pooled provisional equivalence); the three loader/bin-alignment corrections were logged on OSF on 5 December 2026 before this rerun. "
           f"$^\\dagger$Original OhioT1DM XML access under the data use agreement was pending at submission; direct audit of "
           f"\\texttt{{OhioT1DM.parquet}} confirmed that all {ohio_n_fin:,}".replace(",", "{,}")
-          + f" finite readings are exact integers in $[40,400]$~mg/dL with {ohio_n_nan:,}".replace(",", "{,}")
-          + " missing slots preserved as \\texttt{NaN}.",
+          + f" finite readings are exact integers in $[{ohio_gmin},{ohio_gmax}]$~mg/dL with {ohio_n_nan:,}".replace(",", "{,}")
+          + f" missing slots preserved as \\texttt{{NaN}} ({ohio_dup} duplicates, {ohio_nonmono} non-monotone steps).",
           "tab:pr_provenance")
 
     # ---- Table 2: Matched-target rescoring & reconciled-only pooled sensitivity
@@ -915,8 +1061,9 @@ def section_10_provenance(R, tdir, M):
     r37_cells = [ci(rec37_rows[(h, "full")][1]["paired_diff_mean"],
                     rec37_rows[(h, "full")][1]["ci95_mean_low"],
                     rec37_rows[(h, "full")][1]["ci95_mean_high"]) for h in ("0.5", "2", "5")]
-    res_rows.append([f"Reconciled-only pooled (AZT1D + BrisT1D, matched)", str(rec37_rows[("0.5", "full")][0])]
-                    + r37_cells + [f"{rec37_neq}/12 equivalent"])
+    r37_verdict_txt = _verdict_summary(pd.DataFrame(rec37_csv))
+    res_rows.append(["Reconciled-only pooled (AZT1D + BrisT1D, matched)", str(rec37_rows[("0.5", "full")][0])]
+                    + r37_cells + [r37_verdict_txt])
     table(os.path.join(tdir, "table_pr_provenance_rescore.tex"), "lccccc",
           ["Scope (target set)", "$N$", "30 min $\\Delta$ [95\\% CI]", "2 h $\\Delta$ [95\\% CI]",
            "5 h $\\Delta$ [95\\% CI]", "\\shortstack{Verdicts across\\\\all 12 configs}"],
@@ -924,12 +1071,13 @@ def section_10_provenance(R, tdir, M):
           "\\textbf{Matched-target sensitivity rescoring and reconciled-only pooled replication (post-review, plan Section~10.1).} "
           "Full-history mean paired RMSE difference $\\text{RMSE}_{\\text{best}} - \\text{RMSE}_{\\text{HBML}}$ (mg/dL; positive favors HBML) "
           "with BCa 95\\% CI, re-selecting each cohort's best expert on the restricted target set while keeping forecasts unchanged. "
-          "Restricting AZT1D and BrisT1D to targets matched to unmodified single original readings changed no primary-cohort paired difference "
+          "Restricting AZT1D and BrisT1D to targets matched within tolerance to unmodified original readings changed no primary-cohort paired difference "
           f"by more than {max_shift:.3f}~mg/dL and changed no verdict (all 12 BrisT1D 15-min verdicts were likewise unchanged). "
           f"$^\\dagger$Provisional pooled P2 restricts AZT1D and BrisT1D to matched targets while OhioT1DM enters unrestricted pending XML access "
           f"(all $p_{{\\mathrm{{TOST}}}} \\le {float(p_prov['tost_p'].astype(float).max()):.3f}$). "
-          f"Excluding OhioT1DM entirely (reconciled-only pooled sensitivity, $N={rec37_rows[('0.5', 'full')][0]}$) preserves equivalence "
-          f"in all {rec37_neq}/12 configurations (all $p_{{\\mathrm{{TOST}}}} \\le {rec37_maxp:.3f}$).",
+          f"Excluding OhioT1DM entirely (reconciled-only pooled sensitivity, $N={rec37_rows[('0.5', 'full')][0]}$; saved to "
+          f"\\texttt{{s10\\_prov\\_reconciled\\_only.csv}}) yields {r37_verdict_txt} "
+          f"(all $p_{{\\mathrm{{TOST}}}} \\le {rec37_maxp:.3f}$).",
           "tab:pr_provenance_rescore")
 
     # ---- Table 3: Horizon alignment

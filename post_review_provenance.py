@@ -132,15 +132,18 @@ def load_ohiot1dm(path):
     tmp = None
     if path.lower().endswith(".zip"):
         tmp = tempfile.TemporaryDirectory()
-        zipfile.ZipFile(path).extractall(tmp.name)
+        with zipfile.ZipFile(path) as zf:
+            zf.extractall(tmp.name)
         path = tmp.name
     kind, groups = po.discover_ohio_sources(path)
     out = {}
     for sid, roles in groups.items():
         rows = []
-        for role in sorted(roles):
+        # Always load training chronologically before testing (alphabetical sorted() puts testing first)
+        role_order = [r for r in ("training", "testing") if r in roles] + sorted(r for r in roles if r not in ("training", "testing"))
+        for role in role_order:
             f = roles[role]
-            rows += po.parse_ohio_xml(f) if kind == "xml" else po.parse_ohio_csv(f)   # file order kept per file
+            rows += po.parse_ohio_xml(f) if kind == "xml" else po.parse_ohio_csv(f)
         t = np.array([np.datetime64(r[0], "ns").astype("int64") for r in rows], dtype="int64")
         g = np.array([r[1] for r in rows], dtype=float)
         out[str(sid)] = (t, g)
@@ -380,7 +383,6 @@ def main():
     # ---- targets, re-score and alignment
     start = int(G.burn_in_steps)
     target_rows, rescore_rows, align_rows, part_rows = [], [], [], []
-    restricted = {}
     max_unmatched = 0.0
     for h_str, h_disp, h in HORIZONS:
         for ctx in CONTEXTS:
@@ -430,7 +432,6 @@ def main():
                     ex = np.array([rec[kind][i][best] for i in ids])
                     hb = np.array([rec[kind][i]["HBML"] for i in ids])
                     if ds in REPLICATION:
-                        restricted.setdefault((h_disp, ctx), {})[kind] = (ex, hb)
                         for i, e_, h_ in zip(ids, ex, hb):
                             part_rows.append(dict(dataset=ds, horizon=h_disp, context=ctx, id=i, targets=kind,
                                                   best_expert=best, best_rmse=e_, hbml_rmse=h_))

@@ -182,7 +182,8 @@ ax.text(8, 0.05,
 plt.tight_layout()
 
 # Save as PDF
-output_path = '/Users/abhishek/Documents/HedgeProject/overleaf/images/hbml_flowchart.pdf'
+import os as _os
+output_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'overleaf', 'images', 'hbml_flowchart.pdf')
 plt.savefig(output_path, format='pdf', bbox_inches='tight', dpi=300)
 print(f'✓ Flowchart saved to: {output_path}')
 

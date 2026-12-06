@@ -1,17 +1,19 @@
-"""fast_engine/hedge.py — Vectorized Online Hedge Aggregation Engine.
+"""fast_engine/hedge.py — Legacy Prototype Online Hedge Helper (DEPRECATED).
 
-Decouples Hedge ensemble weighting from expert forecasting.
-Evaluates Fixed-Share, AdaHedge, and Scale-Free updates across thousands of
-timesteps in milliseconds.
+NOTE: This prototype is NOT used by any analysis or result in the HBML manuscript.
+All paper online aggregation (HBML-SFH-Sqrt, HBML-SFHDF, FTL, Fixed-Share, Mixture-EG)
+is implemented in `ExpMethods/aggregators.py` (`run_hedge`, `run_named`, `SPECS`).
+Retained solely for legacy benchmark/environment import compatibility.
 """
 
+import warnings
 import numpy as np
 from typing import Dict, Any, Tuple, Optional
 
 
 class FastOnlineHedge:
-    """Vectorized Scale-Free Fixed-Share & AdaHedge Aggregator."""
-    
+    """DEPRECATED prototype aggregator; use `ExpMethods.aggregators.run_named` instead."""
+
     def __init__(
         self,
         horizon: int = 6,
@@ -23,6 +25,12 @@ class FastOnlineHedge:
         norm_type: str = "shift",  # 'shift' or 'ratio'
         forecast_type: str = "mean",  # 'mean' (weighted average) or 'sample'
     ):
+        warnings.warn(
+            "fast_engine.FastOnlineHedge is a deprecated prototype unused by manuscript results; "
+            "use ExpMethods.aggregators.run_named instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.horizon = horizon
         self.start_step = start_step
         self.alpha = alpha

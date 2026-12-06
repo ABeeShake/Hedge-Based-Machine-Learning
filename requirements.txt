@@ -26,3 +26,4 @@ xgboost==3.4.1             # XGBoost gradient-boosted trees
 
 # ── Plotting ──────────────────────────────────────────────────────────────────
 matplotlib>=3.7,<4
+seaborn>=0.13,<1

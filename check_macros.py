@@ -21,10 +21,11 @@ import sys
 BASE = os.path.dirname(os.path.abspath(__file__))
 OVERLEAF = os.path.join(BASE, "overleaf")
 MACROS = os.path.join(OVERLEAF, "sections", "generated_macros.tex")
+PR_MACROS = os.path.join(OVERLEAF, "sections", "post_review_macros.tex")
 sys.path.insert(0, BASE)
 from generate_results_macros import MACRO_PREFIXES  # noqa: E402
 
-USE_PAT = re.compile(r"\\((?:" + "|".join(MACRO_PREFIXES) + r")[A-Za-z]*)")
+USE_PAT = re.compile(r"\\((?:" + "|".join(list(MACRO_PREFIXES) + ["PR"]) + r")[A-Za-z]*)")
 NUM_PATS = [
     ("decimal", re.compile(r"(?<![A-Za-z\\{/_\-\d.])\d+\.\d+(?![\d.]*(?:\}|pt|cm|em|ex|mm|\\linewidth|\\textwidth))")),
     ("percentage", re.compile(r"(?<![A-Za-z\\{\d.])\d+(?:\.\d+)?\s*\\%")),
@@ -37,7 +38,8 @@ ALLOW = [
     r"\b0\.10?\b", r"\b0\.20?\b", r"\b0\.30?\b", r"\b0\.50?\b", r"\b0\.(?:65|75)\b", r"\b0\.8\b", r"\b1\.0\b",
     r"\b1\.5\b", r"\b2\.5\b", r"\b50\.0\b", r"\b18\.0182\b", r"3\.08", r"20\\%", r"50\\%",
     r"\b(?:three|four|two) ", r"5--15", r"30 to 60", r"300-second", r"10--14", r"\bn\s*=\s*0\b",
-    r"3\.11\.2", r"2\.5\.1", r"1\.0\.6", r"2\.0\.1", r"3\.1\.1", r"3\.0\.5", r"1\.26\.4", r"1\.13\.1", r"2\.2\.2",
+    r"3\.12\.12", r"2\.5\.4", r"1\.18\.1", r"2\.3\.3", r"2\.14\.1", r"3\.4\.1", r"2\.1\.1", r"3\.3\.0", r"1\.0\.6",
+    r"3\.11\.2", r"2\.5\.1", r"2\.0\.1", r"3\.1\.1", r"3\.0\.5", r"1\.26\.4", r"1\.13\.1", r"2\.2\.2",
     r"\\linewidth", r"\\textwidth", r"width\s*=", r"1/n_", r"q = ", r"\\alpha", r"\\gamma",
     r"Weinstock 2016", r"sum to 100\\%", r"0\.5\s*(?:hr|h\b)", r"Section~10\.[12]", r"CC BY 4\.0",
 ]
@@ -85,6 +87,11 @@ def main():
     if re.search(r"^(<<<<<<<|=======|>>>>>>>)", mtext, re.M):
         problems.append("generated_macros.tex contains git merge-conflict markers; regenerate it")
     defs = re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{(.*)\}\s*$", mtext, re.M)
+    if os.path.exists(PR_MACROS):
+        pr_text = open(PR_MACROS, encoding="utf-8").read()
+        if re.search(r"^(<<<<<<<|=======|>>>>>>>)", pr_text, re.M):
+            problems.append("post_review_macros.tex contains git merge-conflict markers; regenerate it")
+        defs += re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{(.*)\}\s*$", pr_text, re.M)
     names = [d[0] for d in defs]
     dup = sorted({n for n in names if names.count(n) > 1}) if len(names) != len(set(names)) else []
     if dup:

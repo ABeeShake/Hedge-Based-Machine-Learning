@@ -1,0 +1,21 @@
+# Provenance Reconciliation Run Record (Plan Sections 10.1-10.2)
+date: 2026-12-05
+script: post_review_provenance.py (--window-mode auto: azt1d=right, brist1d=left)
+plan: analysis_plans/post_review_analysis_plan_2026-11-28.md
+plan_sha256: 1e1bd2a35ec30a0653238f2ca1f353af61d124cf18940c351037f360ac0b4b50
+cohorts_reconciled: azt1d (N=23), brist1d (N=19: 14 5-min + 5 15-min)
+ohiot1dm_status: original XML access pending under DUA; structural audit performed on OhioT1DM.parquet
+full_rerun_required: False (azt1d max unmatched targets 0.19%; brist1d 5-min max unmatched targets 0.08%)
+
+## Output CSV SHA-256 Checksums
+6a7d3cf301892962d6885fa85d87a8bd5a6cefbf8fd2ab2f22c2ed19c04a95e6  external_results/post_review/s10_prov_alignment_azt1d.csv
+c7f8c142d9c3bce678aa7d066c052ba2b16ac698782042fa45d459978687e9d7  external_results/post_review/s10_prov_alignment_brist1d.csv
+20f1cd577c7cf9fea1933af6cebc5a2fbbff48c347f7c2ead15cf3eddaa4cf99  external_results/post_review/s10_prov_participant_azt1d.csv
+59499750f9f7da562a2e8391647b65b411a80acf2af2a78e1121bb75264b898b  external_results/post_review/s10_prov_participant_brist1d.csv
+2dbb91546b112a1e7e41005d520abc6db034dc4931cd146d27845f8a972c6c8f  external_results/post_review/s10_prov_readings_azt1d.csv
+4c4fdbacc6e74f757953d352705180afa0fe6bd920b9190d48f0b48647b9f074  external_results/post_review/s10_prov_readings_brist1d.csv
+c5f43421cc95d2ba8df4e2ce312e42f2ff9297ce901bfd38e81e9e8cbd2a5981  external_results/post_review/s10_prov_reconciled_only.csv
+16e928345fc19d60cc4ac7aeb240435d714057101cae910abe80d4faec6ee3d9  external_results/post_review/s10_prov_rescore.csv
+b4b87c3eb1c0995c002c3fddc3e097dbfc45f622a5754ef2ed0c21f4d67fc565  external_results/post_review/s10_prov_summary.csv
+c3c44390d2548a03e78ebad37c81ac1939bf2022a4b0e1158be52f9dde5e3045  external_results/post_review/s10_prov_targets_azt1d.csv
+f7754a642238761f5ba3eb52fe1cc84dc99d91d65dff69a4e8a50bfb378d269f  external_results/post_review/s10_prov_targets_brist1d.csv

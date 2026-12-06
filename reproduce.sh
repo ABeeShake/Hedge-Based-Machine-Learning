@@ -1,121 +1,75 @@
 #!/bin/bash
-# reproduce.sh — End-to-end reproduction of all HBML paper results.
+# reproduce.sh — Reproduce HBML Engine v2.3 evaluation, post-review tables, and LaTeX macros.
 #
-# This script orchestrates the full pipeline in four stages:
+# Usage:
+#   bash reproduce.sh --tables-only          # Rebuild post-review tables/macros from locked CSVs + run tests & macro lint
+#   bash reproduce.sh --skip-sim             # Re-run analysis scripts on existing Outputs/ + rebuild tables & macros
+#   bash reproduce.sh                        # Full Engine v2.3 simulations (dev + external) + analysis + tables & macros
 #
-#   Stage 1: Online simulation (generate per-patient expert forecasts)
-#   Stage 2: Post-processing (compute HBML weights, regrets, Clarke Error Grids)
-#   Stage 3: Figure generation (produce all paper figures as PDFs)
-#   Stage 4: LaTeX macro generation (write \newcommand values used in the paper)
-#
-# ─── Quick-start (GPU recommended) ───────────────────────────────────────────
-#
-#   pip install -r requirements.txt
-#   bash reproduce.sh
-#
-# ─── Data setup ──────────────────────────────────────────────────────────────
-#
-#   CGMacros: Download from PhysioNet (https://physionet.org/content/cgmacros/)
-#             and place per-patient CSVs in ./cgmacros/
-#
-#   Weinstock 2016: Available from the study authors upon request. Place
-#             per-patient CSVs in ./weinstock/
-#
-#   If you only want to reproduce figures from pre-computed results (and skip
-#   the multi-hour simulation), skip Stage 1 and Stage 2; the aggregated
-#   CSV files in overleaf/tables/ and the root-level rmse.csv / maxae.csv
-#   are included in this repository.
-#
-# ─── Expected runtime ────────────────────────────────────────────────────────
-#
-#   Stage 1 (simulation): ~12-48 hrs per dataset on GPU; longer on CPU.
-#   Stage 2 (processing): ~15-30 min per dataset.
-#   Stage 3 + 4 (figures/macros): < 5 min.
-#
-# Usage: bash reproduce.sh [--skip-sim] [--skip-process]
+# Note: Adjust SLURM scripts under slurm/ for parallel HPC execution across all cohorts.
 
-set -e
+set -euo pipefail
 
-SKIP_SIM=false
-SKIP_PROCESS=false
-
-PUSH_OVERLEAF=false
-
+MODE="full"
 for arg in "$@"; do
-    case $arg in
-        --skip-sim)       SKIP_SIM=true ;;
-        --skip-process)   SKIP_PROCESS=true ;;
-        --push-overleaf)  PUSH_OVERLEAF=true ;;
+    case "$arg" in
+        --tables-only) MODE="tables" ;;
+        --skip-sim)    MODE="analysis" ;;
+        --skip-process) MODE="tables" ;;
     esac
 done
 
-mkdir -p output_logs Outputs
+PY="./hedge-env/bin/python3"
+[ -x "$PY" ] || PY="python3"
 
-# ─── Stage 1: Simulation ──────────────────────────────────────────────────────
-if [ "$SKIP_SIM" = false ]; then
-    echo "========================================================================"
-    echo "Stage 1: Running online simulations (CGMacros + Weinstock 2016)"
-    echo "========================================================================"
+echo "=== Running synthetic unit tests ==="
+"$PY" tests/test_post_review_synthetic.py
 
-    echo "--- CGMacros ---"
-    bash cgmacros-horizons.sh
+if [ "$MODE" = "full" ]; then
+    echo "=== Stage 1: Engine v2.3 simulations (run_fast_cohort.py) ==="
+    for ds in weinstock cgmacros hall dubosson azt1d ohiot1dm brist1d brist1d_15min; do
+        if [ -d "$ds" ]; then
+            echo "--- Simulating $ds ---"
+            "$PY" run_fast_cohort.py --dataset "$ds"
+        else
+            echo "[Skipping $ds: directory ./$ds not found]"
+        fi
+    done
+fi
 
-    echo "--- Weinstock 2016 ---"
-    bash weinstock-horizons.sh
+if [ "$MODE" = "full" ] || [ "$MODE" = "analysis" ]; then
+    echo "=== Stage 2: Statistics, baselines, clinical evaluation, and post-review analyses ==="
+    "$PY" calculate_statistics.py
+    "$PY" calculate_baselines.py
+    "$PY" evaluate_clinical_and_weights.py
+    "$PY" analyze_pool_mechanism.py --full-only
+    "$PY" analyze_transported_weights.py
+    "$PY" plot_main_figures.py
+    if [ -d ./Outputs/regime_analysis ]; then
+        for ds in weinstock cgmacros; do
+            "$PY" plot_regime_analysis.py --results_dir ./Outputs/regime_analysis --tag "${ds}_h0.5_cfull" --out_dir /tmp/regime_plots
+            cp "/tmp/regime_plots/fig3_stacked_freq_${ds}_h0.5_cfull.pdf" "overleaf/images/regimes/fig3_stacked_freq_${ds}_hhalf_cfull.pdf"
+        done
+    fi
+    "$PY" post_review_comparisons.py
+    "$PY" post_review_coverage.py
+    "$PY" post_review_detector.py --descriptive-fallback DevRef=70
+    "$PY" post_review_windows_gaps.py
+    "$PY" post_review_errors_cost.py
+    if [ -f azt1d/AZT1D.zip ]; then
+        "$PY" post_review_provenance.py --cohort azt1d --source azt1d/AZT1D.zip
+    fi
+    if [ -f brist1d/BrisT1D.zip ]; then
+        "$PY" post_review_provenance.py --cohort brist1d --source brist1d/BrisT1D.zip
+    fi
+fi
 
+echo "=== Stage 3: Generating LaTeX tables, macros, and verifying manuscript ==="
+if [ -d overleaf/sections ]; then
+    "$PY" generate_post_review_outputs.py --no-figure
+    "$PY" check_macros.py
 else
-    echo "[Skipping Stage 1: simulation]"
+    echo "[Note: overleaf/ is a separate manuscript repository; skipping LaTeX macro verification]"
 fi
 
-# ─── Stage 2: Post-processing ─────────────────────────────────────────────────
-if [ "$SKIP_PROCESS" = false ]; then
-    echo "========================================================================"
-    echo "Stage 2: Post-processing (HBML aggregation + Clarke Error Grids)"
-    echo "========================================================================"
-    bash run_all_process_results.sh
-else
-    echo "[Skipping Stage 2: post-processing]"
-fi
-
-# ─── Stage 3: Statistical Tests, Baselines & Figure Generation ────────────────
-echo "========================================================================"
-echo "Stage 3: Statistical tests, baseline comparators, and paper figures"
-echo "========================================================================"
-python3 generate_figures.py --rmse_only --median || true
-python3 generate_figures.py --rmse_only || true
-python3 calculate_statistics.py || true
-python3 calculate_baselines.py || true
-python3 evaluate_clinical_and_weights.py || true
-python3 analyze_pool_mechanism.py --full-only || true
-python3 analyze_transported_weights.py || true
-python3 plot_main_figures.py || true
-python3 record_runtime_env.py || true
-python3 generate_figures.py || true
-python3 plot_and_format_volatility.py || true
-python3 plot_regime_analysis.py || true
-python3 plot_subgroups.py || true
-python3 plot_weights.py || true
-bash copy_overleaf_images.sh || true
-
-# ─── Stage 4: LaTeX macros ────────────────────────────────────────────────────
-echo "========================================================================"
-echo "Stage 4: Generating LaTeX result macros"
-echo "========================================================================"
-python3 generate_results_macros.py
-python3 check_macros.py || echo "WARNING: check_macros.py found stale, missing or hand-typed numbers."
-
-# ─── Optional: Direct Overleaf Push ───────────────────────────────────────────
-if [ "$PUSH_OVERLEAF" = true ] && [ -d "overleaf/.git" ]; then
-    echo "========================================================================"
-    echo "Pushing updated figures, tables, and macros directly to Overleaf..."
-    echo "========================================================================"
-    git -C overleaf add tables/ images/ sections/ macros/ 2>/dev/null || git -C overleaf add -A
-    git -C overleaf commit -m "Update paper figures, tables, and macros from simulation results [$(date '+%Y-%m-%d %H:%M')]" || true
-    git -C overleaf push origin main
-    echo "✓ Pushed to Overleaf successfully."
-fi
-
-echo "========================================================================"
-echo "Reproduction complete. Figures are in overleaf/images/."
-echo "LaTeX macros are in overleaf/sections/generated_macros.tex."
-echo "========================================================================"
+echo "Reproduction ($MODE) complete."

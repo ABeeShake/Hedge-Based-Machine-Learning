@@ -456,7 +456,7 @@ def generate_latex_table(df_best, output_tex):
         r"Primary equivalence estimand: the mean paired difference, tested by participant-level bootstrap TOST "
         r"($\Delta$ mean 90\% CI: percentile interval, 10,000 resamples; $p_{\mathrm{TOST,boot}} < 0.05$ iff that interval lies inside the margin). "
         r"Secondary: $p_{\mathrm{TOST}, t}$, paired $t$-test TOST (mean); $p_{\mathrm{TOST, W}}$, Wilcoxon TOST, which targets the pseudomedian and assumes symmetric differences; "
-        r"$p_{\mathrm{TOST}, 5\%}$, bootstrap TOST of the per-participant relative difference $\Delta_i/\text{RMSE}_{i,\text{best}}$ within $\pm 5\%$, i.e.\ each participant's own 5\% margin (bold: $p < 0.05$). "
+        r"$p_{\mathrm{TOST}, 5\%}$, bootstrap TOST of the cohort mean of per-participant relative differences $\Delta_i/\text{RMSE}_{i,\text{best}}$ within $\pm 5\%$ (bold: $p < 0.05$). "
         r"``HBML better'' counts participants with strictly lower RMSE under HBML.}",
         r"\label{tab:statistical_tests}",
         r"\end{table}",
