@@ -59,6 +59,9 @@ if [ "$MODE" = "full" ] || [ "$MODE" = "analysis" ]; then
     if [ -f azt1d/AZT1D.zip ]; then
         "$PY" post_review_provenance.py --cohort azt1d --source azt1d/AZT1D.zip
     fi
+    if [ -f ohiot1dm/OhioT1DM.zip ] && [ -n "${OHIOT1DM_ZIP_PASSWORD:-}" ]; then
+        "$PY" post_review_provenance.py --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip
+    fi
     if [ -f brist1d/BrisT1D.zip ]; then
         "$PY" post_review_provenance.py --cohort brist1d --source brist1d/BrisT1D.zip
     fi

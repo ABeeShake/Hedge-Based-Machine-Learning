@@ -16,7 +16,7 @@ Hedging-Based Machine Learning (`HBML-SFH-Sqrt`) formulates personalized multi-h
 All simulations use the locked **Engine v2.3** walk-forward protocol (`fast_engine/`) and shared online aggregator (`ExpMethods/aggregators.py`):
 - **Development cohorts (exploratory):** Weinstock 2016 ($N = 195$–$197$ T1D older adults; GlucoBench `Libre.GL`) and CGMacros ($N = 44$ multi-metabolic adults; PhysioNet `Dexcom.GL`).
 - **GlucoBench external validation (zero retuning):** Hall 2018 ($N = 57$) and Dubosson D1NAMO ($N = 7$ T1D).
-- **Prospectively specified T1D replication ($N = 49$ primary, zero retuning):** AZT1D ($N = 23$), OhioT1DM ($N = 12$), and BrisT1D ($N = 14$ 5-min + $5$ descriptive 15-min stratum) from harmonized MetaboNet releases, reconciled against unmodified AZT1D and BrisT1D-Open source archives.
+- **Prospectively specified T1D replication ($N = 49$ primary, zero retuning):** AZT1D ($N = 23$), OhioT1DM ($N = 12$), and BrisT1D ($N = 14$ 5-min + $5$ descriptive 15-min stratum) from harmonized MetaboNet releases, reconciled against all three unmodified original source archives (AZT1D, OhioT1DM XML under DUA, and BrisT1D-Open).
 - **OSF registrations:** Post-review analysis plan ([doi:10.17605/OSF.IO/E4FQM](https://doi.org/10.17605/OSF.IO/E4FQM)); retrospective T1D replication archive ([doi:10.17605/OSF.IO/WC2TX](https://doi.org/10.17605/OSF.IO/WC2TX)).
 
 ---
@@ -71,7 +71,7 @@ Engine v2.3 simulations ran in deterministic CPU mode (`FAST_ENGINE_DEVICE=cpu`)
 - **Weinstock 2016** (Jaeb Center / GlucoBench): place per-participant CSVs (`Libre.GL`) in `./weinstock/`.
 - **CGMacros** ([PhysioNet](https://physionet.org/content/cgmacros/1.0.0/), `Dexcom.GL`): place per-participant CSVs in `./cgmacros/`.
 - **Hall 2018 & Dubosson D1NAMO** (GlucoBench): place converted CSVs in `./hall/` and `./dubosson/`.
-- **AZT1D, OhioT1DM, BrisT1D** ([MetaboNet](https://metabo-net.org/data)): convert Parquet releases with `python3 prepare_parquet_cohorts.py`. For Section 10.1–10.2 provenance checks, place original archives at `azt1d/AZT1D.zip` ([Mendeley Data](https://doi.org/10.17632/gk9m674wcx.1)) and `brist1d/BrisT1D.zip` ([data.bris](https://data.bris.ac.uk/data/dataset/33z5jc8fa6tob21ptrugzqog08)).
+- **AZT1D, OhioT1DM, BrisT1D** ([MetaboNet](https://metabo-net.org/data)): convert Parquet releases with `python3 prepare_parquet_cohorts.py`. For Section 10.1–10.2 provenance checks, place original archives at `azt1d/AZT1D.zip` ([Mendeley Data](https://doi.org/10.17632/gk9m674wcx.1)), `ohiot1dm/OhioT1DM.zip` (Ohio University under DUA; pass the archive password via `OHIOT1DM_ZIP_PASSWORD` or `--zip-password-file`), and `brist1d/BrisT1D.zip` ([data.bris](https://data.bris.ac.uk/data/dataset/33z5jc8fa6tob21ptrugzqog08)).
 
 ---
 
