@@ -1,0 +1,13 @@
+source_id,dataset,pid,original_found,n_metabonet,n_original,share_matched,matched,bin_average,shift_1h,no_original,value_diff,metabonet_duplicates,metabonet_nonmonotone,original_duplicates,original_nonmonotone
+596,ohiot1dm,012,True,13620,13620,1.0,13620,0,0,0,0,0,0,0,0
+584,ohiot1dm,009,True,14815,14815,1.0,14815,0,0,0,0,0,0,0,0
+567,ohiot1dm,006,True,13247,13247,1.0,13247,0,0,0,0,0,0,0,0
+552,ohiot1dm,003,True,11444,11444,1.0,11444,0,0,0,0,0,0,0,0
+544,ohiot1dm,002,True,13339,13339,1.0,13339,0,0,0,0,0,0,0,0
+540,ohiot1dm,001,True,14842,14843,0.9999326236356286,14841,1,0,0,0,0,0,0,0
+591,ohiot1dm,011,True,13607,13607,1.0,13607,0,0,0,0,0,0,0,0
+588,ohiot1dm,010,True,15431,15431,1.0,15431,0,0,0,0,0,0,0,0
+575,ohiot1dm,008,True,14456,14456,1.0,14456,0,0,0,0,0,0,0,0
+570,ohiot1dm,007,True,13727,13727,1.0,13727,0,0,0,0,0,0,0,0
+563,ohiot1dm,005,True,14694,14694,1.0,14694,0,0,0,0,0,0,0,0
+559,ohiot1dm,004,True,13310,13310,1.0,13310,0,0,0,0,0,0,0,0
