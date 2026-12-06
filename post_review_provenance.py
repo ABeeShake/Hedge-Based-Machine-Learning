@@ -365,10 +365,6 @@ def main():
                     help="Password for encrypted source zip (default: OHIOT1DM_ZIP_PASSWORD or PROVENANCE_ZIP_PASSWORD env var).")
     ap.add_argument("--zip-password-file", default=None,
                     help="Path to file containing the encrypted zip password (avoids exposing password in shell history/process list).")
-    ap.add_argument("--zip-password", default=None,
-                    help="Password for encrypted source zip (default: OHIOT1DM_ZIP_PASSWORD or PROVENANCE_ZIP_PASSWORD env var).")
-    ap.add_argument("--zip-password-file", default=None,
-                    help="Path to file containing the encrypted zip password (avoids exposing password in shell history/process list).")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
