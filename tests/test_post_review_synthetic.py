@@ -308,6 +308,16 @@ def test_provenance_matching():
         1.0, window_mode="left",
     )
     assert cl_avg[0] == "bin_average"
+    # Right-labelled, left-closed [t - 300 s, t) (OhioT1DM): exact -300 s included; exact 0 excluded; 2 readings average
+    crl, mtrl = pv.match_readings(
+        np.array([base + 300 * NS, base + 600 * NS, base + 900 * NS]),
+        np.array([110.0, 120.0, 125.0]),
+        np.array([base, base + 300 * NS, base + 650 * NS, base + 800 * NS]),
+        np.array([110.0, 120.0, 120.0, 130.0]),
+        1.0, window_mode="right_left_closed",
+    )
+    assert list(crl) == ["matched", "matched", "bin_average"], crl
+    assert mtrl[0] == base and mtrl[1] == base + 300 * NS
     assert pv.time_checks(np.array([3, 1, 2, 2])) == (1, 1)
     # alignment: target slot 10 and origin slot 4 (h = 6) with original times 6*5 min + 1 min apart
     slots = np.arange(0, 12)

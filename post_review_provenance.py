@@ -18,8 +18,9 @@ Sources (as downloaded, unmodified):
 Per participant (matched to MetaboNet by source ID):
   * every MetaboNet CGM reading (from the .parquet release, before the engine's clipping) is matched
     to an original reading in its 5-min bin window (default --window-mode auto: (t - 300 s, t] for
-    AZT1D right-labelled bins, [t, t + 300 s) for BrisT1D left-labelled bins, and [t - 150 s, t + 150 s]
-    for OhioT1DM; pass --window-mode symmetric to reproduce the initial +/-150 s run) with
+    AZT1D right-labelled/right-closed bins, [t, t + 300 s) for BrisT1D left-labelled/left-closed bins,
+    and [t - 300 s, t) for OhioT1DM right-labelled/left-closed bins; pass --window-mode symmetric to
+    reproduce the initial +/-150 s run) with
     |difference| <= 1 mg/dL (<= 0.1 mmol/L for BrisT1D, comparing MetaboNet/18.0182 with the original
     mmol/L value);
   * unmatched readings are classified, in this order, as
@@ -57,7 +58,8 @@ Outputs (external_results/post_review/):
 Usage:
   python3 post_review_provenance.py --cohort azt1d --source azt1d/AZT1D.zip
   python3 post_review_provenance.py --cohort brist1d --source brist1d/BrisT1D.zip
-  python3 post_review_provenance.py --cohort ohiot1dm --source ohiot1dm_original/
+  python3 post_review_provenance.py --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip
+  # For password-protected OhioT1DM zip archives, set OHIOT1DM_ZIP_PASSWORD (or pass --zip-password / --zip-password-file).
 """
 import argparse
 import csv
@@ -78,7 +80,7 @@ BIN_S = 300
 SHIFT_S = 3600
 TOL = {"azt1d": 1.0, "ohiot1dm": 1.0, "brist1d": 0.1}   # in the original unit
 SCALE = {"azt1d": 1.0, "ohiot1dm": 1.0, "brist1d": 1.0 / 18.0182}
-WINDOW_MODE = {"azt1d": "right", "brist1d": "left", "ohiot1dm": "symmetric"}
+WINDOW_MODE = {"azt1d": "right", "brist1d": "left", "ohiot1dm": "right_left_closed"}
 PARQUET = {"azt1d": "AZT1D.parquet", "ohiot1dm": "OhioT1DM.parquet", "brist1d": "BrisT1D.parquet"}
 STRATA = {"azt1d": ["azt1d"], "ohiot1dm": ["ohiot1dm"], "brist1d": ["brist1d", "brist1d_15min"]}
 REPLICATION = ["azt1d", "ohiot1dm", "brist1d"]
@@ -101,7 +103,36 @@ def _series_from_rows(times, values):
     return t[ok], g[ok]
 
 
-def load_azt1d(path):
+def _extract_zip(path, dest_dir, password=None):
+    """Extract a zip archive (plain or encrypted) to dest_dir without logging secrets."""
+    pwd = password.encode("utf-8") if isinstance(password, str) and password != "" else (
+        password if isinstance(password, bytes) and password else None
+    )
+    try:
+        with zipfile.ZipFile(path) as zf:
+            zf.extractall(dest_dir, pwd=pwd)
+        return
+    except NotImplementedError:
+        try:
+            import pyzipper
+        except ImportError as exc:
+            raise RuntimeError(
+                f"{path} uses an unsupported zip compression/encryption method (e.g. AES). "
+                "Install `pyzipper` or extract the archive to a directory first."
+            ) from exc
+        with pyzipper.AESZipFile(path) as zf:
+            zf.extractall(dest_dir, pwd=pwd)
+    except RuntimeError as exc:
+        msg = str(exc).lower()
+        if "password" in msg or "encrypted" in msg:
+            raise RuntimeError(
+                f"Failed to decrypt {path}. Provide the archive password via OHIOT1DM_ZIP_PASSWORD, "
+                "--zip-password-file, or --zip-password."
+            ) from exc
+        raise
+
+
+def load_azt1d(path, password=None):
     out = {}
     with zipfile.ZipFile(path) as zf:
         for name in zf.namelist():
@@ -115,7 +146,7 @@ def load_azt1d(path):
     return out
 
 
-def load_brist1d(path):
+def load_brist1d(path, password=None):
     out = {}
     with zipfile.ZipFile(path) as zf:
         for name in zf.namelist():
@@ -127,29 +158,30 @@ def load_brist1d(path):
     return out
 
 
-def load_ohiot1dm(path):
+def load_ohiot1dm(path, password=None):
     import prepare_ohiot1dm as po
     tmp = None
-    if path.lower().endswith(".zip"):
-        tmp = tempfile.TemporaryDirectory()
-        with zipfile.ZipFile(path) as zf:
-            zf.extractall(tmp.name)
-        path = tmp.name
-    kind, groups = po.discover_ohio_sources(path)
-    out = {}
-    for sid, roles in groups.items():
-        rows = []
-        # Always load training chronologically before testing (alphabetical sorted() puts testing first)
-        role_order = [r for r in ("training", "testing") if r in roles] + sorted(r for r in roles if r not in ("training", "testing"))
-        for role in role_order:
-            f = roles[role]
-            rows += po.parse_ohio_xml(f) if kind == "xml" else po.parse_ohio_csv(f)
-        t = np.array([np.datetime64(r[0], "ns").astype("int64") for r in rows], dtype="int64")
-        g = np.array([r[1] for r in rows], dtype=float)
-        out[str(sid)] = (t, g)
-    if tmp is not None:
-        tmp.cleanup()
-    return out
+    try:
+        if path.lower().endswith(".zip"):
+            tmp = tempfile.TemporaryDirectory()
+            _extract_zip(path, tmp.name, password=password)
+            path = tmp.name
+        kind, groups = po.discover_ohio_sources(path)
+        out = {}
+        for sid, roles in groups.items():
+            rows = []
+            # Always load training chronologically before testing (alphabetical sorted() puts testing first)
+            role_order = [r for r in ("training", "testing") if r in roles] + sorted(r for r in roles if r not in ("training", "testing"))
+            for role in role_order:
+                f = roles[role]
+                rows += po.parse_ohio_xml(f) if kind == "xml" else po.parse_ohio_csv(f)
+            t = np.array([np.datetime64(r[0], "ns").astype("int64") for r in rows], dtype="int64")
+            g = np.array([r[1] for r in rows], dtype=float)
+            out[str(sid)] = (t, g)
+        return out
+    finally:
+        if tmp is not None:
+            tmp.cleanup()
 
 
 LOADERS = {"azt1d": load_azt1d, "brist1d": load_brist1d, "ohiot1dm": load_ohiot1dm}
@@ -190,9 +222,11 @@ def _bin_bounds(to, t, window_mode):
         w = WINDOW_S * NS
         return np.searchsorted(to, t - w, "left"), np.searchsorted(to, t + w, "right")
     b = BIN_S * NS
-    if window_mode == "right":          # (t - 300 s, t]: right-labelled, right-closed 5-min bin
+    if window_mode == "right":              # (t - 300 s, t]: right-labelled, right-closed 5-min bin
         return np.searchsorted(to, t - b, "right"), np.searchsorted(to, t, "right")
-    if window_mode == "left":           # [t, t + 300 s): left-labelled, left-closed 5-min bin
+    if window_mode == "right_left_closed":  # [t - 300 s, t): right-labelled, left-closed 5-min bin
+        return np.searchsorted(to, t - b, "left"), np.searchsorted(to, t, "left")
+    if window_mode == "left":               # [t, t + 300 s): left-labelled, left-closed 5-min bin
         return np.searchsorted(to, t, "left"), np.searchsorted(to, t + b, "left")
     raise ValueError(f"Unknown window_mode: {window_mode!r}")
 
@@ -200,7 +234,8 @@ def _bin_bounds(to, t, window_mode):
 def match_readings(tm, gm, to, go, tol, scale=1.0, window_mode="symmetric"):
     """Match MetaboNet readings (tm ns, gm) to originals (to ns, go). scale converts MetaboNet to the
     original unit (1/18.0182 for BrisT1D). window_mode is 'symmetric' ([t-150s, t+150s]), 'right'
-    ((t-300s, t]), or 'left' ([t, t+300s)). Returns (category array, matched original time array (ns, -1))."""
+    ((t-300s, t]), 'right_left_closed' ([t-300s, t)), or 'left' ([t, t+300s)).
+    Returns (category array, matched original time array (ns, -1))."""
     order = np.argsort(to, kind="stable")
     to, go = np.asarray(to)[order], np.asarray(go)[order]
     vm = np.asarray(gm, float) * scale
@@ -216,7 +251,7 @@ def match_readings(tm, gm, to, go, tol, scale=1.0, window_mode="symmetric"):
             cat[i], mt[i] = "matched", to[j]
             continue
         found = False
-        if window_mode in ("right", "left"):
+        if window_mode in ("right", "right_left_closed", "left"):
             if hi - lo >= 2 and abs(go[lo:hi].mean() - v) <= tol + 1e-9:
                 found = True
         else:
@@ -324,10 +359,25 @@ def main():
     ap.add_argument("--source", required=True, help="Original download (zip, or directory for OhioT1DM).")
     ap.add_argument("--out", default=os.path.join(BASE_DIR, "external_results", "post_review"))
     ap.add_argument("--n-boot", type=int, default=10000)
-    ap.add_argument("--window-mode", default="auto", choices=["auto", "symmetric", "left", "right"],
-                    help="5-min bin matching window ('auto' uses cohort convention: right for azt1d, left for brist1d, symmetric for ohiot1dm).")
+    ap.add_argument("--window-mode", default="auto", choices=["auto", "symmetric", "left", "right", "right_left_closed"],
+                    help="5-min bin matching window ('auto' uses cohort convention: right for azt1d, left for brist1d, right_left_closed for ohiot1dm).")
+    ap.add_argument("--zip-password", default=None,
+                    help="Password for encrypted source zip (default: OHIOT1DM_ZIP_PASSWORD or PROVENANCE_ZIP_PASSWORD env var).")
+    ap.add_argument("--zip-password-file", default=None,
+                    help="Path to file containing the encrypted zip password (avoids exposing password in shell history/process list).")
+    ap.add_argument("--zip-password", default=None,
+                    help="Password for encrypted source zip (default: OHIOT1DM_ZIP_PASSWORD or PROVENANCE_ZIP_PASSWORD env var).")
+    ap.add_argument("--zip-password-file", default=None,
+                    help="Path to file containing the encrypted zip password (avoids exposing password in shell history/process list).")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+
+    zip_password = a.zip_password
+    if zip_password is None and a.zip_password_file:
+        with open(a.zip_password_file, "r", encoding="utf-8") as pf:
+            zip_password = pf.read().rstrip("\r\n")
+    if zip_password is None:
+        zip_password = os.environ.get("OHIOT1DM_ZIP_PASSWORD") or os.environ.get("PROVENANCE_ZIP_PASSWORD")
 
     import calculate_statistics as cstat
     import pool_external_cohorts as pec
@@ -341,7 +391,7 @@ def main():
     tol = TOL[c]
     scale = SCALE[c]
     wmode = WINDOW_MODE[c] if a.window_mode == "auto" else a.window_mode
-    orig = LOADERS[c](a.source)
+    orig = LOADERS[c](a.source, password=zip_password)
     meta = load_metabonet(c)
     print(f"{c}: {len(orig)} original participants, {len(meta)} MetaboNet participants (window_mode={wmode})", flush=True)
 

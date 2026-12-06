@@ -378,12 +378,21 @@ def run_paired_analysis(n_boot=10000):
 
 
 def generate_latex_table(df_best, output_tex):
+    def _bold_tex_p(s):
+        if s == "$<10^{-4}$":
+            return r"$<\mathbf{10}^{\mathbf{-4}}$"
+        if s.startswith("$") and s.endswith("$") and r"\times10^{" in s:
+            mant, exp = s[1:-1].split(r"\times10^{", 1)
+            exp = exp.rstrip("}")
+            return f"$\\mathbf{{{mant}}}\\times\\mathbf{{10}}^{{\\mathbf{{{exp}}}}}$"
+        return f"\\textbf{{{s}}}"
+
     def _fmt_tost(r, col):
         tp = r.get(col, np.nan)
         boot = col in ("tost_boot_p", "tost_rel5_p")
         s = "$<10^{-4}$" if (boot and pd.notna(tp) and tp <= 1.0001 / 10000) else tex_p(tp)
         if pd.notna(tp) and tp < ALPHA:
-            s = f"\\textbf{{\\boldmath {s}}}"
+            s = _bold_tex_p(s)
         return s
 
     rows_a, rows_b = [], []
@@ -398,7 +407,7 @@ def generate_latex_table(df_best, output_tex):
         q = r["wilcoxon_p_bh_best_family"]
         q_str = tex_p(q)
         if pd.notna(q) and q < ALPHA:
-            q_str = f"\\textbf{{\\boldmath {q_str}}}"
+            q_str = _bold_tex_p(q_str)
         hz = "0.5 hr" if str(r["horizon"]) in ("0.5", "half") else HORIZON_LABEL[r["horizon"]]
         ctx = "Full" if r["context"] == "full" else CONTEXT_LABEL[r["context"]]
         rows_a.append(
