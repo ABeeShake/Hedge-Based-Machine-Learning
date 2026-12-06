@@ -287,14 +287,20 @@ def analyze_patient(
     tied_counts = tied_best.groupby(["t", "regime"])["model"].transform("count")
     tied_best["weight"] = 1.0 / tied_counts
 
-    best_rmse_freq = (
-        tied_best.groupby(["regime", "model"])["weight"]
-        .sum()
-        .reset_index(name="count")
-    )
-    best_rmse_total = tied_best.groupby("regime")["weight"].sum().reset_index(name="total")
-    best_rmse_freq = best_rmse_freq.merge(best_rmse_total, on="regime")
-    best_rmse_freq["freq"] = best_rmse_freq["count"] / best_rmse_freq["total"]
+    present_models = [m for m in all_models if m in forecasts.columns]
+
+    def _complete_freq(tied_df):
+        raw = tied_df.groupby(["regime", "model"])["weight"].sum()
+        totals = tied_df.groupby("regime")["weight"].sum().rename("total")
+        idx = pd.MultiIndex.from_product(
+            [totals.index.tolist(), present_models], names=["regime", "model"]
+        )
+        out = raw.reindex(idx, fill_value=0.0).reset_index(name="count")
+        out = out.merge(totals.reset_index(), on="regime")
+        out["freq"] = out["count"] / out["total"]
+        return out
+
+    best_rmse_freq = _complete_freq(tied_best)
 
     # For A+B%: find minimum zone rank, break ties with minimum SE, split credit equally
     zone_ranks = {"A": 1, "B": 2, "C": 3, "D1": 4, "D2": 4, "E1": 5, "E2": 5}
@@ -306,14 +312,7 @@ def analyze_patient(
     tied_ab_counts = tied_ab.groupby(["t", "regime"])["model"].transform("count")
     tied_ab["weight"] = 1.0 / tied_ab_counts
 
-    best_ab_freq = (
-        tied_ab.groupby(["regime", "model"])["weight"]
-        .sum()
-        .reset_index(name="count")
-    )
-    best_ab_total = tied_ab.groupby("regime")["weight"].sum().reset_index(name="total")
-    best_ab_freq = best_ab_freq.merge(best_ab_total, on="regime")
-    best_ab_freq["freq"] = best_ab_freq["count"] / best_ab_freq["total"]
+    best_ab_freq = _complete_freq(tied_ab)
 
     return dict(
         rmse=rmse_df,

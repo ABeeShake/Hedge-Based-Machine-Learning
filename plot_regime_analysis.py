@@ -147,6 +147,11 @@ def plot_figure3_stacked_bars(best_rmse_path, best_ab_path, out_dir, tag):
         df["regime"] = pd.Categorical(df["regime"], categories=REGIME_ORDER[::-1], ordered=True)
         # Pivot for stacked bar
         pivot = df.pivot_table(index="regime", columns="model", values="freq_mean", fill_value=0, observed=False)
+        nonzero = pivot.sum(axis=1) > 0
+        bad = (pivot.loc[nonzero].sum(axis=1) - 1.0).abs() > 1e-3
+        if bad.any():
+            sums = pivot.loc[nonzero].sum(axis=1).to_dict()
+            raise ValueError(f"Stacked frequencies in {title} do not sum to 1.0 (rerun analyze_regimes.py): {sums}")
         
         # Determine color mapping for models
         model_colors = [COLORS.get(m, "#333333") for m in pivot.columns]
