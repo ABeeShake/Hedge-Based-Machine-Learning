@@ -140,7 +140,7 @@ def single(comp, hb):
     """Single-cohort paired comparison through the locked calculate_statistics.paired_stats."""
     comp, hb = np.asarray(comp, float), np.asarray(hb, float)
     ok = np.isfinite(comp) & np.isfinite(hb)
-    st = cstat.paired_stats(comp[ok], hb[ok], n_boot=N_BOOT)
+    st = cstat.paired_stats(comp[ok], hb[ok], n_boot=N_BOOT, compute_extras=False)
     d = comp[ok] - hb[ok]
     return dict(n=int(ok.sum()), comparator_mean_rmse=st["expert_mean"], hbml_mean_rmse=st["hbml_mean"],
                 mean_diff=st["paired_diff_mean"], ci95_low=st["ci95_mean_low"], ci95_high=st["ci95_mean_high"],
@@ -253,21 +253,38 @@ def simultaneous(groups, weighting="participant", n_boot=None, seed=SEED, level=
     """Section 4b. groups: list of n_c x K matrices of D_i(k). max-|t| bootstrap simultaneous intervals."""
     n_boot = n_boot or N_BOOT
     w = cohort_weights(groups, weighting)
+    w2 = w ** 2
+    C = len(groups)
+    K = groups[0].shape[1]
 
-    def est_se(mats):
-        m = np.array([M.mean(axis=0) for M in mats])
-        v = np.array([M.var(axis=0, ddof=1) / M.shape[0] for M in mats])
-        return w @ m, np.sqrt((w ** 2) @ v)
+    m0 = np.array([M.mean(axis=0) for M in groups])
+    v0 = np.array([M.var(axis=0, ddof=1) / M.shape[0] for M in groups])
+    est = w @ m0
+    se = np.sqrt(w2 @ v0)
 
-    est, se = est_se(groups)
+    # Pre-draw indices in the exact interleaved order (b, j) to preserve bit-identical RNG stream
     rng = np.random.default_rng(seed)
-    T = np.empty(n_boot)
-    for b in range(n_boot):
-        mats = [M[rng.integers(0, M.shape[0], M.shape[0])] for M in groups]
-        e, s = est_se(mats)
+    T = np.empty(n_boot, dtype=float)
+    chunk = 1000
+    for s0 in range(0, n_boot, chunk):
+        k = min(chunk, n_boot - s0)
+        idx_per_group = [np.empty((k, M.shape[0]), dtype=np.intp) for M in groups]
+        for bi in range(k):
+            for j, M in enumerate(groups):
+                idx_per_group[j][bi] = rng.integers(0, M.shape[0], M.shape[0])
+        e_blk = np.zeros((k, K), dtype=float)
+        v_blk = np.zeros((k, K), dtype=float)
+        for j, M in enumerate(groups):
+            sub = M[idx_per_group[j]]  # (k, n_j, K)
+            e_blk += w[j] * sub.mean(axis=1)
+            v_blk += (w2[j] / M.shape[0]) * sub.var(axis=1, ddof=1)
+        s_blk = np.sqrt(v_blk)
         with np.errstate(divide="ignore", invalid="ignore"):
-            t = np.abs(e - est) / s
-        T[b] = np.nanmax(t) if np.any(np.isfinite(t)) else np.nan
+            t_blk = np.abs(e_blk - est[None, :]) / s_blk
+        fin = np.isfinite(t_blk)
+        has_fin = fin.any(axis=1)
+        t_max = np.where(fin, t_blk, -np.inf).max(axis=1)
+        T[s0:s0 + k] = np.where(has_fin, t_max, np.nan)
     crit = float(np.nanpercentile(T, 100 * level))
     return est, se, crit, est - crit * se, est + crit * se
 

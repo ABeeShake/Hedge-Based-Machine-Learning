@@ -26,15 +26,16 @@ All simulations use the locked **Engine v2.3** walk-forward protocol (`fast_engi
 ```text
 HedgeProject/
 ├── fast_engine/                     # Engine v2.3 walk-forward simulation, grid features, and 7 experts
-├── ExpMethods/                      # Core online aggregators (aggregators.py), 5-min time grid (timegrid.py),
+├── ExpMethods/                      # Shared core (common.py), online aggregators (aggregators.py), 5-min grid (timegrid.py),
 │                                    # evaluation utilities (evaluation.py), and locked protocol constants (globals.py)
-├── run_fast_cohort.py               # Run Engine v2.3 across a cohort (horizon × context)
+├── run_simulation_chunk.py          # Run Engine v2.3 across cohorts/conditions (CLI & SLURM array/grid modes)
 ├── prepare_parquet_cohorts.py       # Convert MetaboNet Parquet cohorts (AZT1D, BrisT1D, OhioT1DM)
 ├── prepare_ohiot1dm.py              # Parse original OhioT1DM XML/CSV files
 ├── calculate_statistics.py          # Paired BCa CIs, bootstrap TOST, Wilcoxon, and Table S3
 ├── calculate_baselines.py           # Persistence and Uniform baseline comparisons
 ├── evaluate_clinical_and_weights.py # Clarke/Parkes EGA, hypoglycemia operating curves, weight trajectories
 ├── pool_external_cohorts.py         # T1D replication P1/P2 pooling and verdict rules
+├── post_review_devmix.py            # Post-review Section 2 development-fitted fixed convex ensemble (DevMix)
 ├── post_review_comparisons.py       # Post-review Sections 1–6 (DevMix, DevRef, re-selection, simultaneous CIs, pooled sensitivity)
 ├── post_review_coverage.py          # Post-review Section 6.2 bootstrap coverage simulation
 ├── post_review_detector.py          # Post-review Section 7 Weinstock-locked chronological hypoglycemia detector

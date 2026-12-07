@@ -67,10 +67,22 @@ class BaseExpert:
         raise NotImplementedError
 
     def forecast(self, history, valid=None, observed=None):
-        history = np.asarray(history, dtype=float).ravel()
-        self.valid = None if valid is None else np.asarray(valid, dtype=bool)[: len(history)]
-        self.observed = None if observed is None else np.asarray(observed, dtype=bool)[: len(history)]
-        t = len(history) - 1
+        if not (isinstance(history, np.ndarray) and history.ndim == 1 and history.dtype == np.float64):
+            history = np.asarray(history, dtype=float).ravel()
+        n = len(history)
+        if valid is None:
+            self.valid = None
+        elif isinstance(valid, np.ndarray) and valid.dtype == np.bool_ and valid.ndim == 1:
+            self.valid = valid[:n]
+        else:
+            self.valid = np.asarray(valid, dtype=bool)[:n]
+        if observed is None:
+            self.observed = None
+        elif isinstance(observed, np.ndarray) and observed.dtype == np.bool_ and observed.ndim == 1:
+            self.observed = observed[:n]
+        else:
+            self.observed = np.asarray(observed, dtype=bool)[:n]
+        t = n - 1
         if self.needs_fit and (self.last_fit_t is None or t - self.last_fit_t >= self.retrain_interval):
             t0 = time.perf_counter()
             self.fit(history)
@@ -93,9 +105,36 @@ class RunningMean(BaseExpert):
     name = "RunningMean"
     needs_fit = False
 
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._rm_n = 0
+        self._rm_sum = 0.0
+        self._rm_cnt = 0
+        self._rm_first = None
+
     def predict(self, history):
+        n = len(history)
         mask = self.observed if self.observed is not None else self.valid
-        return history.mean() if mask is None or not mask.any() else history[mask].mean()
+        if mask is None:
+            return history.mean()
+        # Incremental O(1) update when advancing monotonically along the same series
+        if self._rm_n > 0 and n >= self._rm_n and history[0] == self._rm_first:
+            if n > self._rm_n:
+                seg_m = mask[self._rm_n:n]
+                if seg_m.any():
+                    self._rm_sum += float(history[self._rm_n:n][seg_m].sum())
+                    self._rm_cnt += int(seg_m.sum())
+                self._rm_n = n
+        else:
+            self._rm_first = float(history[0]) if n else None
+            self._rm_n = n
+            if mask.any():
+                self._rm_sum = float(history[mask].sum())
+                self._rm_cnt = int(mask.sum())
+            else:
+                self._rm_sum = 0.0
+                self._rm_cnt = 0
+        return (self._rm_sum / self._rm_cnt) if self._rm_cnt > 0 else history.mean()
 
 
 class StatsForecaster(BaseExpert):
@@ -107,6 +146,8 @@ class StatsForecaster(BaseExpert):
         self.model_type = model_type.lower()
         self.name = "ARIMA" if self.model_type == "arima" else "ETS"
         self.state = None
+        self._fwd_fn = None
+        self._fc_fn = None
 
     def _auto(self):
         from statsforecast.models import AutoARIMA, AutoETS
@@ -118,15 +159,19 @@ class StatsForecaster(BaseExpert):
         self.state = m.model_
 
     def predict(self, history):
-        from statsforecast.models import forward_arima, forward_ets, forecast_arima, forecast_ets
+        if self._fwd_fn is None:
+            from statsforecast.models import forward_arima, forward_ets, forecast_arima, forecast_ets
+            if self.model_type == "arima":
+                self._fwd_fn, self._fc_fn = forward_arima, forecast_arima
+            else:
+                self._fwd_fn, self._fc_fn = forward_ets, forecast_ets
         y = self.lookback(history)
-        fwd, fc = (forward_arima, forecast_arima) if self.model_type == "arima" else (forward_ets, forecast_ets)
         try:
-            state = fwd(self.state, y)
+            state = self._fwd_fn(self.state, y)
         except Exception:
             self.fit(history)          # numerical failure: refit on the current window
             state = self.state
-        return fc(state, h=self.horizon)["mean"][-1]
+        return self._fc_fn(state, h=self.horizon)["mean"][-1]
 
 
 def _xgb_custom_obj(expert_loss, base_train):
@@ -192,9 +237,8 @@ class XGBoostExpert(BaseExpert):
     def predict(self, history):
         if self.booster is None:
             return history[-1]
-        import xgboost as xgb
-        x = ft.xgb_features(history, np.array([len(history) - 1]))
-        return history[-1] + float(self.booster.predict(xgb.DMatrix(x))[0])
+        x = ft.xgb_features_single(history, len(history) - 1)
+        return history[-1] + float(self.booster.inplace_predict(x)[0])
 
 
 def chronological_val_split(pool, horizon, min_train=16, min_val=5):
@@ -286,6 +330,38 @@ def _fit_early_stopping(torch, net, opt, n_steps, val_loss_fn, step_fn,
     return step
 
 
+def _build_node_net(torch, hidden_dim, horizon, solver="dopri5", sensitivity="autograd"):
+    """Lightweight Neural ODE network (inlined from legacy ExpMethods.models.NODE)."""
+    import torch.nn as nn
+    from torchdyn.core import NeuralODE
+    from torchdyn.nn import DepthCat
+
+    class _NODE(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.hidden_dim = hidden_dim
+            self.horizon = horizon
+            f = nn.Sequential(
+                DepthCat(1),
+                nn.Linear(2, hidden_dim),
+                nn.Tanh(),
+                DepthCat(1),
+                nn.Linear(hidden_dim + 1, 1),
+            )
+            self.model = NeuralODE(f, sensitivity=sensitivity, solver=solver)
+            self.t_span = torch.linspace(0, horizon, horizon + 1)
+
+        def forward(self, x, *args):
+            t_eval = args[0] if args else self.t_span
+            if x.ndim == 1:
+                x = x.unsqueeze(0)
+            elif x.ndim == 3:
+                x = x[:, 0, :]
+            return self.model(x, t_eval)
+
+    return _NODE()
+
+
 class NODEExpert(BaseExpert):
     """Neural ODE on standardised glucose integrated over normalized unit interval [0, 1].
     Each refit runs up to `fit_steps` Adam steps (first fit: `first_fit_steps`) on mini-batches of
@@ -297,13 +373,12 @@ class NODEExpert(BaseExpert):
                  first_fit_steps=300, fit_steps=100, device=None, **kw):
         super().__init__(**kw)
         import torch
-        import ExpMethods.models as m
         torch.manual_seed(self.seed)
         self.torch = torch
         self.device = resolve_device(device)
-        params = m.DefaultModelParams.node_params(horizon=self.horizon, hidden_dim=hidden_dim)
-        params["sensitivity"] = "autograd"   # direct backprop: far faster than adjoint for this small field
-        self.net = m.NODE(**params).to(self.device)
+        # Direct autograd backprop is far faster than adjoint for this small 2-layer field.
+        self.net = _build_node_net(torch, hidden_dim=hidden_dim, horizon=self.horizon,
+                                   solver="dopri5", sensitivity="autograd").to(self.device)
         # Integrate over normalized tau in [0, 1] so DepthCat time injection remains O(1) across h in {6, 24, 60}.
         self.t_span = torch.linspace(0.0, 1.0, self.horizon + 1, device=self.device)
         self.opt = torch.optim.Adam(self.net.parameters(), lr=lr, weight_decay=weight_decay)
@@ -311,12 +386,16 @@ class NODEExpert(BaseExpert):
         self.rng = np.random.default_rng(self.seed)
         self.mu, self.sd = 0.0, 1.0
 
-    def _traj_loss(self, z, ends, offs):
+    def _traj_loss(self, z, ends, offs, obs_t=None):
         torch = self.torch
         s = torch.as_tensor(ends, dtype=torch.long, device=self.device)
         x0 = z[s].unsqueeze(-1)
-        target = z[s[:, None] + offs]
-        mask = torch.as_tensor(ft.target_mask(self.observed, ends, self.horizon), device=self.device)
+        idx = s[:, None] + offs
+        target = z[idx]
+        if obs_t is not None:
+            mask = obs_t[idx]
+        else:
+            mask = torch.as_tensor(ft.target_mask(self.observed, ends, self.horizon), device=self.device)
         traj = self.net(x0, self.t_span)[1]
         pred = traj[1:, :, 0].T
         if self.expert_loss == "mse":
@@ -338,13 +417,14 @@ class NODEExpert(BaseExpert):
         ref = history if mask is None else history[mask]
         self.mu, self.sd = float(ref.mean()), float(max(ref.std(), 1.0))
         z = torch.tensor((history - self.mu) / self.sd, dtype=torch.float32, device=self.device)
+        obs_t = None if self.observed is None else torch.as_tensor(self.observed, dtype=torch.bool, device=self.device)
         n_steps = self.first_fit_steps if not self.fit_seconds else self.fit_steps
         if len(val_ends) == 0:
             n_steps = min(n_steps, 50)
         offs = torch.arange(1, h + 1, device=self.device)
         val_sub = val_ends if len(val_ends) <= 256 else val_ends[-256:]
-        val_fn = (lambda: float(self._traj_loss(z, val_sub, offs))) if len(val_ends) > 0 else None
-        step_fn = lambda: self._traj_loss(z, self.rng.choice(train_ends, self.batch_size), offs)
+        val_fn = (lambda: float(self._traj_loss(z, val_sub, offs, obs_t=obs_t))) if len(val_ends) > 0 else None
+        step_fn = lambda: self._traj_loss(z, self.rng.choice(train_ends, self.batch_size), offs, obs_t=obs_t)
         steps = _fit_early_stopping(torch, self.net, self.opt, n_steps, val_fn, step_fn)
         self.fit_log.append(dict(t=t, n_train=len(train_ends), n_val=len(val_ends),
                                  early_stopping=len(val_ends) > 0, steps=steps))
@@ -377,10 +457,14 @@ class NHITSExpert(BaseExpert):
         self.batch_size, self.first_fit_steps, self.fit_steps = batch_size, first_fit_steps, fit_steps
         self.rng = np.random.default_rng(self.seed)
 
-    def _run(self, Xn):
+    def _run(self, Xn, ones_mask=None):
         torch = self.torch
-        x = torch.as_tensor(Xn, dtype=torch.float32, device=self.device).unsqueeze(-1)   # (B, L, 1)
-        batch = {"insample_y": x, "insample_mask": torch.ones_like(x),
+        if isinstance(Xn, torch.Tensor):
+            x = Xn if Xn.ndim == 3 else Xn.unsqueeze(-1)
+        else:
+            x = torch.as_tensor(Xn, dtype=torch.float32, device=self.device).unsqueeze(-1)
+        imask = ones_mask if ones_mask is not None else torch.ones_like(x)
+        batch = {"insample_y": x, "insample_mask": imask,
                  "futr_exog": None, "hist_exog": None, "stat_exog": None}
         out = self.net(batch)
         return out.reshape(out.shape[0], self.horizon, -1)[:, :, 0]                     # (B, h)
@@ -394,28 +478,44 @@ class NHITSExpert(BaseExpert):
             return
         train_ends, val_ends = chronological_val_split(pool, h)
         n_steps = self.first_fit_steps if not self.fit_seconds else self.fit_steps
+
+        # Pre-tensorize series and masks once per fit to eliminate per-step NumPy->Torch transfers
+        y_t = torch.as_tensor(history, dtype=torch.float32, device=self.device)
+        obs_t = None if self.observed is None else torch.as_tensor(self.observed, dtype=torch.bool, device=self.device)
+        in_offs = torch.arange(self.input_size - 1, -1, -1, dtype=torch.long, device=self.device)
+        out_offs = torch.arange(1, h + 1, dtype=torch.long, device=self.device)
+        inv_scale = 1.0 / float(ft.NEURAL_SCALE)
+
+        def _slice_batch(ends_np):
+            s = torch.as_tensor(ends_np, dtype=torch.long, device=self.device)
+            x_idx = torch.clamp(s[:, None] - in_offs[None, :], min=0)
+            y_idx = s[:, None] + out_offs[None, :]
+            X_raw = y_t[x_idx]
+            base = X_raw[:, -1:]
+            Xn = (X_raw - base) * inv_scale
+            Yn = (y_t[y_idx] - base) * inv_scale
+            M = obs_t[y_idx] if obs_t is not None else torch.ones_like(Yn, dtype=torch.bool)
+            return Xn.unsqueeze(-1), Yn, base, M
+
         if len(val_ends) == 0:
             n_steps = min(n_steps, 40)
             val_fn = None
         else:
             val_sub = val_ends if len(val_ends) <= 256 else val_ends[-256:]
-            Xv, Yv, base_v = ft.neural_windows(history, val_sub, self.input_size, h)
-            Yv_t = torch.as_tensor(Yv, dtype=torch.float32, device=self.device)
-            Bv_t = torch.as_tensor(base_v, dtype=torch.float32, device=self.device).unsqueeze(-1)
-            Mv_t = torch.as_tensor(ft.target_mask(self.observed, val_sub, h), device=self.device)
+            Xv_t, Yv_t, Bv_t, Mv_t = _slice_batch(val_sub)
+            val_ones = torch.ones_like(Xv_t)
             def val_fn():
-                pr = self._run(Xv)
+                pr = self._run(Xv_t, ones_mask=val_ones)
                 return float(_masked_expert_loss(
                     torch, pr, Yv_t, Mv_t, expert_loss=self.expert_loss, scale_mgdl=ft.NEURAL_SCALE,
                     target_mgdl=Bv_t + Yv_t * ft.NEURAL_SCALE, pred_mgdl=Bv_t + pr * ft.NEURAL_SCALE))
 
+        tr_ones = torch.ones((self.batch_size, self.input_size, 1), dtype=torch.float32, device=self.device)
+
         def step_fn():
             ends = self.rng.choice(train_ends, self.batch_size)
-            Xn, Yn, base_n = ft.neural_windows(history, ends, self.input_size, h)
-            M = torch.as_tensor(ft.target_mask(self.observed, ends, h), device=self.device)
-            Yt = torch.as_tensor(Yn, dtype=torch.float32, device=self.device)
-            Bt = torch.as_tensor(base_n, dtype=torch.float32, device=self.device).unsqueeze(-1)
-            pr = self._run(Xn)
+            Xn_t, Yt, Bt, M = _slice_batch(ends)
+            pr = self._run(Xn_t, ones_mask=tr_ones)
             return _masked_expert_loss(
                 torch, pr, Yt, M, expert_loss=self.expert_loss, scale_mgdl=ft.NEURAL_SCALE,
                 target_mgdl=Bt + Yt * ft.NEURAL_SCALE, pred_mgdl=Bt + pr * ft.NEURAL_SCALE)

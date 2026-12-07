@@ -42,6 +42,8 @@ import re
 import sys
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
 TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
 SECTIONS_DIR = os.path.join(BASE_DIR, "overleaf", "sections")
 OUTPUT_FILE = os.path.join(SECTIONS_DIR, "generated_macros.tex")
@@ -402,7 +404,6 @@ def generate_macros(strict=False, quiet=False):
         M.add(f"N{ds}", max(ns))
         M.add(f"N{ds}Min", min(ns))
     try:
-        sys.path.insert(0, BASE_DIR)
         from ExpMethods.globals import GlobalValues
         ids = None
         for h in ("0p5", "2", "5"):
@@ -422,7 +423,6 @@ def generate_macros(strict=False, quiet=False):
     M.add("NConfigs", "24")
     M.add("NSecondarySubset", "20")
     try:
-        sys.path.insert(0, BASE_DIR)
         from ExpMethods.globals import GlobalValues as _GV_N
         M.add("NMinScored", int(getattr(_GV_N, "min_scored_points", 288)))
         M.num("EquivMarginMgdl", float(getattr(_GV_N, "equiv_margin_mgdl", 1.0)), 1)
@@ -1146,12 +1146,18 @@ def generate_macros(strict=False, quiet=False):
             f.write("\n".join(pm_lines) + "\n")
 
     # External GlucoBench cohorts (Hall 2018 & Dubosson / D1NAMO)
+    _abs_csv_cache = {}
     def _read_abs_csv(rel_p):
+        if rel_p in _abs_csv_cache:
+            return _abs_csv_cache[rel_p]
         p = os.path.join(BASE_DIR, rel_p)
         if not os.path.exists(p):
+            _abs_csv_cache[rel_p] = []
             return []
         with open(p, newline="", encoding="utf-8") as f:
-            return list(csv.DictReader(f))
+            rows_out = list(csv.DictReader(f))
+        _abs_csv_cache[rel_p] = rows_out
+        return rows_out
 
     M.section("Transported and personal fixed convex weights (round 5, Major 3)")
     tw = read_rows("transported_weights_summary.csv")
@@ -1955,7 +1961,6 @@ def generate_macros(strict=False, quiet=False):
     rows = read_rows("grid_summary.csv")
     if rows:
         sources.append("grid_summary.csv")
-        sys.path.insert(0, BASE_DIR)
         from ExpMethods.globals import GlobalValues as GV
         M.num("GridMaxGapMin", GV.max_gap_min, 0)
         M.num("GridWarmupMin", GV.min_segment_history * GV.grid_step_min, 0)

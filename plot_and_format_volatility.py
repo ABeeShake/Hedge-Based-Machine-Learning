@@ -67,6 +67,7 @@ def plot_volatility(df, output_dir):
     # 1. Boxplots
     fig, axes = plt.subplots(1, 5, figsize=(22, 7)) # Increased figure size slightly
     plt.subplots_adjust(wspace=0.4)
+    rng = np.random.default_rng(42)
     
     for i, (metric, label) in enumerate(metrics.items()):
         data_to_plot = [df[df['dataset'] == ds][metric].dropna() for ds in unique_datasets]
@@ -82,7 +83,7 @@ def plot_volatility(df, output_dir):
         # Add jittered points (strip plot equivalent)
         for j, ds in enumerate(unique_datasets):
             y = df[df['dataset'] == ds][metric].dropna()
-            x = np.random.normal(j + 1, 0.04, size=len(y))
+            x = rng.normal(j + 1, 0.04, size=len(y))
             axes[i].plot(x, y, 'r.', alpha=0.5)
             
         axes[i].set_title(metric.upper())

@@ -50,16 +50,39 @@ def snap(ts, g, step_min=STEP_MIN, return_keep=False):
     A reading less than 2.5 min after the previous one shares its slot and is dropped.
     """
     mins = (ts - ts[0]) / np.timedelta64(1, "s") / 60.0
-    keep = [0]
-    slot = [0]
-    for i in range(1, len(mins)):
-        k = int(np.rint((mins[i] - mins[keep[-1]]) / step_min))
+    n = len(mins)
+    if n <= 1:
+        keep = np.arange(n, dtype=np.int64)
+        out = (np.zeros(n, dtype=np.int64), np.asarray(g)[keep], 0)
+        return out + (keep,) if return_keep else out
+
+    # Vectorized fast path when all consecutive intervals round to >= 1 slot (>95% of clean CGM files)
+    dk = np.rint(np.diff(mins) / step_min).astype(np.int64)
+    if np.all(dk > 0):
+        slot = np.empty(n, dtype=np.int64)
+        slot[0] = 0
+        np.cumsum(dk, out=slot[1:])
+        keep = np.arange(n, dtype=np.int64)
+        out = (slot, np.asarray(g), 0)
+        return out + (keep,) if return_keep else out
+
+    mins_list = mins.tolist()
+    inv_step = 1.0 / float(step_min)
+    keep_list = [0]
+    slot_list = [0]
+    last_m = mins_list[0]
+    last_s = 0
+    for i in range(1, n):
+        mi = mins_list[i]
+        k = int(round((mi - last_m) * inv_step))
         if k <= 0:
             continue
-        keep.append(i)
-        slot.append(slot[-1] + k)
-    keep = np.asarray(keep)
-    out = (np.asarray(slot, dtype=np.int64), np.asarray(g)[keep], int(len(mins) - len(keep)))
+        keep_list.append(i)
+        last_m = mi
+        last_s += k
+        slot_list.append(last_s)
+    keep = np.asarray(keep_list, dtype=np.int64)
+    out = (np.asarray(slot_list, dtype=np.int64), np.asarray(g)[keep], int(n - len(keep)))
     return out + (keep,) if return_keep else out
 
 

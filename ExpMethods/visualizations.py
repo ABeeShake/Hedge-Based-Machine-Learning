@@ -1,12 +1,12 @@
 import numpy as np
-import torch
 import matplotlib.pyplot as plt
 
 from typing import *
+from ExpMethods.common import CEG_ZONE_NAMES, clarke_zones
 from ExpMethods.utils import *
 from ExpMethods.globals import GlobalValues
 
-def plot_forecasts(forecasts:Dict[str, np.ndarray],targets: [torch.Tensor, np.ndarray], **kwargs):
+def plot_forecasts(forecasts:Dict[str, np.ndarray],targets, **kwargs):
     
     title = kwargs.get("title", "Model Forecasts")
     show = kwargs.get("show", False)
@@ -283,55 +283,21 @@ def clarke_error_grid(ref_values, pred_values, title="Clarke Error Grid", plot=T
     # if min(ref_values) < 0 or min(pred_values) < 0:
     #     print("Input Warning: the minimum reference value is less than 0 mg/dL.")
 
-    #Classification logic to separate points for coloring
-    zones = {'A': ([], []), 'B': ([], []), 'C': ([], []), 'D1': ([], []), 'D2': ([], []), 'E1': ([], []), 'E2': ([], [])}
-    counts = [0] * 7 # A, B, C, D1, D2, E1, E2
+    r_arr = np.asarray(ref_values, dtype=float)
+    p_arr = np.asarray(pred_values, dtype=float)
+    zone_codes, counts_dict = clarke_zones(r_arr, p_arr)
+    counts = [counts_dict[z] for z in CEG_ZONE_NAMES]
 
-    for i in range(len(ref_values)):
-        r = ref_values[i]
-        p = pred_values[i]
-        
-        if (abs(r - p) <= 0.2*r) or (r < 70 and p < 70):
-            zones['A'][0].append(r)
-            zones['A'][1].append(p)
-            counts[0] += 1
-        elif (r <= 70 and p >= 180): # E1: hypo reference, hyper prediction
-            zones['E1'][0].append(r)
-            zones['E1'][1].append(p)
-            counts[5] += 1
-        elif (r >= 180 and p <= 70): # E2: hyper reference, hypo prediction
-            zones['E2'][0].append(r)
-            zones['E2'][1].append(p)
-            counts[6] += 1
-        elif ((r >= 70 and r <= 290) and p >= r + 110) or ((r >= 130 and r <= 180) and (p <= (7/5)*r - 182)):
-            zones['C'][0].append(r)
-            zones['C'][1].append(p)
-            counts[2] += 1
-        elif (r <= 70 and r > 0 and (p >= 70 and p <= 180)): # D1: hypo reference, normal prediction
-            zones['D1'][0].append(r)
-            zones['D1'][1].append(p)
-            counts[3] += 1
-        elif (r >= 240 and (p >= 70 and p <= 180)): # D2: hyper reference, normal prediction
-            zones['D2'][0].append(r)
-            zones['D2'][1].append(p)
-            counts[4] += 1
-        else:
-            zones['B'][0].append(r)
-            zones['B'][1].append(p)
-            counts[1] += 1
+    if plot or save_file or show:
+        plt.close("all")
 
-    #Clear plot
-    plt.close("all")
-
-    #Set up plot
     if plot:
         fig, ax = plt.subplots(1, figsize=(8, 6))
-        
-        # Plot points by zone
         colors = {'A': 'green', 'B': 'yellow', 'C': 'orange', 'D1': 'red', 'D2': 'red', 'E1': 'darkred', 'E2': 'darkred'}
-        for zone_char in ['A', 'B', 'C', 'D1', 'D2', 'E1', 'E2']:
-            if len(zones[zone_char][0]) > 0:
-                ax.scatter(zones[zone_char][0], zones[zone_char][1], marker='o', c=colors[zone_char], s=4, alpha=0.8, label=zone_char, rasterized = True)
+        for idx, zone_char in enumerate(CEG_ZONE_NAMES):
+            if counts[idx] > 0:
+                m = zone_codes == idx
+                ax.scatter(r_arr[m], p_arr[m], marker='o', c=colors[zone_char], s=4, alpha=0.8, label=zone_char, rasterized=True)
         
         ax.set_title(title)
         ax.set_xlabel("Reference Concentration (mg/dL)")

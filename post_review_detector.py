@@ -90,35 +90,13 @@ EXPERTS = ["ARIMA", "ETS", "NHITS", "NODE", "XGBoost", "Persistence", "RunningMe
 
 # ----------------------------------------------------------------------------- episodes
 def episode_flow(y, true_thresh=70.0, min_ep_slots=3, min_gap_slots=6, join_slots=2, onset_lookback_slots=6):
-    """Same episode definition as evaluate_clinical_and_weights.find_hypo_episodes, with stage counts."""
-    y = np.asarray(y, dtype=float)
-    obs = np.flatnonzero(~np.isnan(y))
-    low = obs[y[obs] < true_thresh]
-    runs = []
-    for t in low:
-        t = int(t)
-        if runs and t - runs[-1][1] <= join_slots:
-            runs[-1][1] = t
-            runs[-1][2] += 1
-        else:
-            runs.append([t, t, 1])
-    merged = []
-    for st, en, k in runs:
-        if merged and st - merged[-1][1] < min_gap_slots:
-            merged[-1][1] = en
-            merged[-1][2] += k
-        else:
-            merged.append([st, en, k])
-    qualified = [(st, en) for st, en, k in merged if k >= min_ep_slots]
-    episodes, n_cens = [], 0
-    for st, en in qualified:
-        pre = y[max(0, st - onset_lookback_slots):st]
-        if not np.any(pre[~np.isnan(pre)] >= true_thresh):
-            n_cens += 1
-            continue
-        episodes.append((st, en))
-    flow = dict(low_runs=len(runs), merged=len(merged), duration_qualified=len(qualified), left_censored=n_cens)
-    return episodes, flow
+    """Same episode definition as ExpMethods.common.find_hypo_episodes, with stage counts."""
+    from ExpMethods.common import find_hypo_episodes
+    return find_hypo_episodes(
+        y, true_thresh=true_thresh, min_ep_slots=min_ep_slots,
+        min_gap_slots=min_gap_slots, join_slots=join_slots,
+        onset_lookback_slots=onset_lookback_slots, return_flow=True,
+    )
 
 
 # ----------------------------------------------------------------------------- detector
@@ -135,11 +113,16 @@ def issued_mask(F, n_rows, eval_slice):
 
 def notifications(fc_issue, issue_times, theta):
     """fc_issue[s]: forecast issued at s (for s + H). Returns notification times."""
+    if len(issue_times) == 0:
+        return []
+    below = np.asarray(fc_issue, dtype=float)[issue_times] < theta
+    if not below.any():
+        return []
     out = []
     armed = True
     last = -10 ** 9
-    for s in issue_times:
-        if fc_issue[s] < theta:
+    for s, is_low in zip(issue_times.tolist(), below.tolist()):
+        if is_low:
             if armed and s - last >= REFRACTORY:
                 out.append(s)
                 last = s
@@ -150,26 +133,37 @@ def notifications(fc_issue, issue_times, theta):
 
 
 def classify(notes, episodes, evaluable, y):
+    import bisect
     n = len(y)
-    obs = np.isfinite(y)
-    eval_eps = [(st, en) for (st, en), e in zip(episodes, evaluable) if e]
+    obs = np.isfinite(y).astype(np.int32)
+    obs_cs = np.empty(n + 1, dtype=np.int32)
+    obs_cs[0] = 0
+    np.cumsum(obs, out=obs_cs[1:])
+
+    eval_eps = sorted((st, en) for (st, en), e in zip(episodes, evaluable) if e)
+    eval_starts = [st for st, _ in eval_eps]
+    all_eps = sorted(episodes)
+    all_starts = [st for st, _ in all_eps]
+
     detected = {}
     c = dict(early_true=0, duplicate_true=0, late=0, unassessable=0, false=0)
     for s in notes:
-        onsets = [(st, en) for st, en in eval_eps if s < st <= s + WINDOW]
-        if onsets:
-            ep = min(onsets)
+        i = bisect.bisect_right(eval_starts, s)
+        if i < len(eval_eps) and eval_starts[i] <= s + WINDOW:
+            ep = eval_eps[i]
             if ep in detected:
                 c["duplicate_true"] += 1
             else:
                 detected[ep] = (ep[0] - s) * 5.0
                 c["early_true"] += 1
             continue
-        if any(st <= s <= en for st, en in episodes):
+        j = bisect.bisect_right(all_starts, s) - 1
+        if j >= 0 and all_eps[j][0] <= s <= all_eps[j][1]:
             c["late"] += 1
             continue
-        slots = np.arange(s + 1, s + WINDOW + 1)
-        frac = np.mean([obs[t] if t < n else False for t in slots])
+        lo = min(s + 1, n)
+        hi = min(s + WINDOW + 1, n)
+        frac = (int(obs_cs[hi] - obs_cs[lo])) / float(WINDOW)
         if frac < 0.5:
             c["unassessable"] += 1
         else:
@@ -238,23 +232,37 @@ def bootstrap_diffs(per_det, n_boot=N_BOOT, seed=BOOT_SEED):
     dets = list(per_det)
     n = len(per_det[dets[0]])
     arr = {d: np.array([[r[k] for k in SUM_KEYS] for r in per_det[d]], float) for d in dets}
+    k_idx = {k: i for i, k in enumerate(SUM_KEYS)}
     rng = np.random.default_rng(seed)
-    res = {d: {m: [] for m in ("sens_w5", "sens_w15", "ppv", "false_per_day")} for d in dets if d != "HBML"}
-    for _ in range(n_boot):
-        idx = rng.integers(0, n, n)
-        mets = {d: metrics_from_sums(dict(zip(SUM_KEYS, arr[d][idx].sum(axis=0)))) for d in dets}
-        for d in res:
-            for m in res[d]:
-                res[d][m].append(mets[d][m] - mets["HBML"][m])
+    idx_2d = rng.integers(0, n, size=(n_boot, n))
+
+    def _vec_metrics(A):
+        sums = A[idx_2d].sum(axis=1)  # (n_boot, len(SUM_KEYS))
+        ne = sums[:, k_idx["n_evaluable"]]
+        et = sums[:, k_idx["early_true"]]
+        fa = sums[:, k_idx["false"]]
+        dy = sums[:, k_idx["days"]]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return {
+                "sens_w5": np.where(ne != 0, sums[:, k_idx["detected_w5"]] / ne, np.nan),
+                "sens_w15": np.where(ne != 0, sums[:, k_idx["detected_w15"]] / ne, np.nan),
+                "ppv": np.where((et + fa) != 0, et / (et + fa), np.nan),
+                "false_per_day": np.where(dy != 0, fa / dy, np.nan),
+            }
+
+    mets = {d: _vec_metrics(arr[d]) for d in dets}
+    res = {}
+    for d in dets:
+        if d == "HBML":
+            continue
+        res[d] = {m: (mets[d][m] - mets["HBML"][m]).tolist() for m in ("sens_w5", "sens_w15", "ppv", "false_per_day")}
     return res
 
 
 # ----------------------------------------------------------------------------- main
 def write(path, rows):
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
-        w.writeheader()
-        w.writerows(rows)
+    from ExpMethods.common import write_csv
+    write_csv(path, rows)
 
 
 def select_devref(dev_table):

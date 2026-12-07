@@ -102,14 +102,23 @@ def post_gap_mask(n_rows, ends, mask, length=POST_GAP_SLOTS):
 def reset_predictions(run_fn, F, L, y, start, h, ends):
     """HBML predictions with the aggregator state reset before step g for every g in `ends`.
 
-    run_fn(F, L, y, start, h) -> predictions (row t = forecast for target t). The run from step r_k
-    on is the uninterrupted run on rows r_k: with start 0; target t uses the run with the largest
-    r_k <= t - h, which is exactly a reset of the state just before step r_k.
+    Each reset segment runs only up to `min(T, next_reset + h)` (O(T) total instead of O(G*T)),
+    matching the exact uninterrupted run from the largest r_k <= t - h.
     """
-    pred = np.array(run_fn(F, L, y, start, h), dtype=float)
-    for r in sorted(e for e in ends if e >= start):
-        seg = np.array(run_fn(F[r:], L[r:], y[r:], 0, h), dtype=float)
-        pred[r + h:] = seg[h:]
+    T = len(F)
+    resets = sorted({int(e) for e in ends if int(e) >= start})
+    if not resets:
+        return np.array(run_fn(F, L, y, start, h), dtype=float)
+    pred = np.zeros(T, dtype=float)
+    first_end = min(T, resets[0] + h)
+    init_seg = np.array(run_fn(F[:first_end], L[:first_end], y[:first_end], start, h), dtype=float)
+    pred[:first_end] = init_seg
+    for i, r in enumerate(resets):
+        seg_end = min(T, resets[i + 1] + h) if i + 1 < len(resets) else T
+        if r + h >= seg_end:
+            continue
+        seg = np.array(run_fn(F[r:seg_end], L[r:seg_end], y[r:seg_end], 0, h), dtype=float)
+        pred[r + h:seg_end] = seg[h:]
     return pred
 
 
@@ -125,12 +134,8 @@ def ci_mean(d, n_boot):
 
 
 def write(path, rows):
-    if not rows:
-        return
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
-        w.writeheader()
-        w.writerows(rows)
+    from ExpMethods.common import write_csv
+    write_csv(path, rows)
 
 
 # ----------------------------------------------------------------------------- main

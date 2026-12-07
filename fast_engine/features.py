@@ -38,6 +38,31 @@ def xgb_features(y, ends):
     return np.column_stack(cols)
 
 
+def xgb_features_single(y, end):
+    """Fast 1-row (1, 18) float32 equivalent of xgb_features(y, np.array([end])) for step inference."""
+    end = int(end)
+    start = end - XGB_WINDOW + 1
+    if start >= 0:
+        w = y[start:end + 1]
+    else:
+        w = np.empty(XGB_WINDOW, dtype=float)
+        pad = -start
+        w[:pad] = y[0]
+        w[pad:] = y[:end + 1]
+    last = float(w[-1])
+    out = np.empty((1, 1 + len(XGB_LAGS) + 6), dtype=np.float32)
+    out[0, 0] = last
+    for i, j in enumerate(XGB_LAGS, start=1):
+        out[0, i] = last - w[-1 - j]
+    pos = 1 + len(XGB_LAGS)
+    for win in (6, 12, 36):
+        seg = w[-win:]
+        out[0, pos] = seg.mean() - last
+        out[0, pos + 1] = seg.std()
+        pos += 2
+    return out
+
+
 def eligible_ends(valid, t, h, need_path=False, observed=None):
     """Training end points e in [0, t-h] whose target is known by time t and not inside a long gap.
 

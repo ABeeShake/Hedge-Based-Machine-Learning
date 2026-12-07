@@ -916,8 +916,7 @@ def plot_zoomed_regrets(avgrdict, q5rdict, q95rdict, omit = [], start=100, end=-
         
 def get_plot_series(stacked_arr, cols):
     avg_regrets = np.nanmean(stacked_arr, axis = 0)
-    q5_regrets = np.nanquantile(stacked_arr, axis = 0, q = 0.05)
-    q95_regrets = np.nanquantile(stacked_arr, axis = 0, q = 0.95)
+    q5_regrets, q95_regrets = np.nanquantile(stacked_arr, [0.05, 0.95], axis = 0)
 
     avg_r_dict = dict(zip(cols,avg_regrets.T))
     q5_r_dict = dict(zip(cols,q5_regrets.T))
@@ -940,10 +939,15 @@ def plot_bumpchart(avgrdict, omit = [], start = 100, end = -100, **kwargs):
     if hedge_version and hedge_version in avg_r_dict:
         avg_r_dict["HBML"] = avg_r_dict.pop(hedge_version)
 
-    df = pd.DataFrame(avg_r_dict).drop("HBML",axis=1).apply(lambda x: np.argsort(x).argsort()+1, axis = 1)
-    df = df.iloc[start:end]
-
-    df["HBML"] = pd.DataFrame(avg_r_dict).apply(lambda x: np.argsort(x).argsort()+1, axis = 1).HBML.iloc[start:end]
+    raw_df = pd.DataFrame(avg_r_dict).iloc[start:end]
+    no_hbml = raw_df.drop("HBML", axis=1)
+    df = pd.DataFrame(
+        np.argsort(no_hbml.to_numpy(), axis=1).argsort(axis=1) + 1,
+        index=no_hbml.index,
+        columns=no_hbml.columns,
+    )
+    hbml_idx = raw_df.columns.get_loc("HBML")
+    df["HBML"] = (np.argsort(raw_df.to_numpy(), axis=1).argsort(axis=1) + 1)[:, hbml_idx]
     
     plt.close("all")
     axes = viz.bumpchart(

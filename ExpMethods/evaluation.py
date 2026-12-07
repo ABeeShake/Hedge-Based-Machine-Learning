@@ -11,11 +11,14 @@ import os
 import numpy as np
 import pandas as pd
 
+from ExpMethods.common import (
+    HORIZON_LABEL,
+    HORIZON_STEPS,
+    ROOT,
+    load_forecasts_matrix,
+    tex_p,
+)
 from ExpMethods.globals import GlobalValues as G
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HORIZON_STEPS = {"half": 6, "2": 24, "5": 60}
-HORIZON_LABEL = {"half": "0.5", "2": "2", "5": "5"}
 
 
 def scored_mask(f_mat, targets):
@@ -59,7 +62,7 @@ def load_grid(dataset, pid, root=ROOT):
                                                                step_min=G.grid_step_min)
         except OSError:
             _GRIDS[key] = None
-        if len(_GRIDS) > 64:
+        if len(_GRIDS) > 512:
             _GRIDS.pop(next(iter(_GRIDS)))
     return _GRIDS[key]
 
@@ -122,12 +125,3 @@ def paired_summary(a, b):
     d = a - b
     return dict(delta_mean=float(np.mean(d)), rel_pct=float(100 * (a.mean() - b.mean()) / a.mean()),
                 pct_improved=float(100 * np.mean(d > 1e-3)), wilcoxon_p=wilcoxon_p(d))
-
-
-def tex_p(p):
-    if p is None or p != p:
-        return "---"
-    if p >= 0.001:
-        return f"{p:.3f}"
-    m, e = f"{p:.1e}".split("e")
-    return f"${m}\\times10^{{{int(e)}}}$"

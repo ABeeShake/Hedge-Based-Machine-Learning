@@ -48,38 +48,24 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ExpMethods.common as cm  # noqa: E402
 import ExpMethods.evaluation as ev  # noqa: E402
 from ExpMethods.globals import GlobalValues
 from ExpMethods.timegrid import Grid
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 
-# ---------------------------------------------------------------------------
-# CEG zone classification  (extracted from ExpMethods/visualizations.py)
-# ---------------------------------------------------------------------------
+CEG_ZONES = list(cm.CEG_ZONE_NAMES)
+REGIME_CODES = ["HYPO_TRANS", "RECOVERY", "HIGHVAR", "RISING", "FALLING", "STABLE_OOR", "STABLE"]
+_ZONE_RANK_LUT = np.array([1, 2, 3, 4, 4, 5, 5], dtype=np.int8)  # A=1, B=2, C=3, D1/D2=4, E1/E2=5
+
 
 def classify_ceg_zone(r: float, p: float) -> str:
     """Classify a single (reference, prediction) pair into a Clarke Error Grid zone."""
     if np.isnan(r) or np.isnan(p):
         return "unknown"
-    if (abs(r - p) <= 0.2 * r) or (r < 70 and p < 70):
-        return "A"
-    if r <= 70 and p >= 180:
-        return "E1"
-    if r >= 180 and p <= 70:
-        return "E2"
-    if ((r >= 70 and r <= 290) and p >= r + 110) or \
-       ((r >= 130 and r <= 180) and (p <= (7 / 5) * r - 182)):
-        return "C"
-    if r <= 70 and r > 0 and (70 <= p <= 180):
-        return "D1"
-    if r >= 240 and (70 <= p <= 180):
-        return "D2"
-    return "B"
-
-
-CEG_ZONES   = ["A", "B", "C", "D1", "D2", "E1", "E2"]
-REGIME_CODES = ["HYPO_TRANS", "RECOVERY", "HIGHVAR", "RISING", "FALLING", "STABLE_OOR", "STABLE"]
+    codes, _ = cm.clarke_zones(np.array([r], dtype=float), np.array([p], dtype=float))
+    return CEG_ZONES[int(codes[0])]
 
 
 # ---------------------------------------------------------------------------
@@ -180,145 +166,94 @@ def analyze_patient(
     """
     hbml = _hbml_col(forecasts)
     experts = _expert_cols(forecasts, hbml)
-    all_models = experts + [hbml]
-
-    # ----- Align to forecast length -----
-    n = len(forecasts)
-    glucose_arr = glucose.values[-n:]
-    regime_arr  = regimes["regime"].values[-n:] if len(regimes) >= n else None
-
-    if regime_arr is None or len(regime_arr) != n:
-        # Try inner join on position (regime series may have been computed
-        # on the full glucose series; trim to last n rows)
-        regime_arr = regimes["regime"].iloc[-n:].values
-
-    forecasts = forecasts.reset_index(drop=True)
-
-    # ----- Build a long DataFrame for fast groupby -----
-    rows = []
-    for t in range(n):
-        ref    = glucose_arr[t]
-        regime = regime_arr[t] if t < len(regime_arr) else "STABLE"
-        if not isinstance(regime, str):
-            regime = "STABLE"
-
-        for model in all_models:
-            if model not in forecasts.columns:
-                continue
-            pred = forecasts.at[t, model]
-            if pd.isna(ref) or pd.isna(pred):
-                continue
-            rows.append({
-                "t":      t,
-                "regime": regime,
-                "model":  model,
-                "ref":    ref,
-                "pred":   pred,
-                "se":     (pred - ref) ** 2,
-                "zone":   classify_ceg_zone(ref, pred),
-            })
-
-    long = pd.DataFrame(rows)
-    if long.empty:
+    present_models = [m for m in (experts + [hbml]) if m in forecasts.columns]
+    if not present_models:
         return {"rmse": pd.DataFrame(), "ceg": pd.DataFrame(),
                 "best_rmse": pd.DataFrame(), "best_ab": pd.DataFrame()}
 
-    # ---- 1. RMSE per regime per model ----
-    rmse_df = (
-        long.groupby(["regime", "model"])["se"]
-        .apply(lambda x: np.sqrt(x.mean()))
-        .rename("rmse")
-        .reset_index()
-    )
-    
-    overall_rmse = (
-        long.groupby(["model"])["se"]
-        .apply(lambda x: np.sqrt(x.mean()))
-        .rename("rmse")
-        .reset_index()
-    )
-    overall_rmse["regime"] = "OVERALL"
-    rmse_df = pd.concat([rmse_df, overall_rmse], ignore_index=True)
+    # ----- Align to forecast length (vectorized NumPy pipeline) -----
+    n = len(forecasts)
+    ref_arr = np.asarray(glucose.values[-n:], dtype=float)
+    raw_reg = regimes["regime"].iloc[-n:].to_numpy(dtype=object)
+    reg_arr = np.array([
+        raw_reg[t] if (t < len(raw_reg) and isinstance(raw_reg[t], str)) else "STABLE"
+        for t in range(n)
+    ], dtype=object)
+    F = forecasts[present_models].to_numpy(dtype=float)  # (n, M)
+    M = len(present_models)
 
-    # ---- 2. CEG zone percentages per regime per model ----
-    zone_counts = (
-        long.groupby(["regime", "model", "zone"])
-        .size()
-        .reset_index(name="count")
-    )
-    zone_totals = long.groupby(["regime", "model"]).size().reset_index(name="total")
-    ceg_df = zone_counts.merge(zone_totals, on=["regime", "model"])
-    ceg_df["pct"] = ceg_df["count"] / ceg_df["total"]
-    # Pivot to wide form: one column per zone
-    ceg_wide = ceg_df.pivot_table(
-        index=["regime", "model"], columns="zone", values="pct", fill_value=0
-    ).reset_index()
-    ceg_wide.columns.name = None
-    for z in CEG_ZONES:
-        if z not in ceg_wide.columns:
-            ceg_wide[z] = 0.0
-    ceg_wide["AB"] = ceg_wide.get("A", 0) + ceg_wide.get("B", 0)
+    valid_ref = np.isfinite(ref_arr)
+    valid_mat = valid_ref[:, None] & np.isfinite(F)  # (n, M)
+    if not valid_mat.any():
+        return {"rmse": pd.DataFrame(), "ceg": pd.DataFrame(),
+                "best_rmse": pd.DataFrame(), "best_ab": pd.DataFrame()}
 
-    # ---- Add OVERALL CEG ----
-    overall_counts = (
-        long.groupby(["model", "zone"])
-        .size()
-        .reset_index(name="count")
-    )
-    overall_totals = long.groupby(["model"]).size().reset_index(name="total")
-    overall_ceg = overall_counts.merge(overall_totals, on=["model"])
-    overall_ceg["pct"] = overall_ceg["count"] / overall_ceg["total"]
-    overall_ceg_wide = overall_ceg.pivot_table(
-        index=["model"], columns="zone", values="pct", fill_value=0
-    ).reset_index()
-    overall_ceg_wide.columns.name = None
-    for z in CEG_ZONES:
-        if z not in overall_ceg_wide.columns:
-            overall_ceg_wide[z] = 0.0
-    overall_ceg_wide["AB"] = overall_ceg_wide.get("A", 0) + overall_ceg_wide.get("B", 0)
-    overall_ceg_wide["regime"] = "OVERALL"
-    
-    ceg_wide = pd.concat([ceg_wide, overall_ceg_wide], ignore_index=True)
+    se_mat = np.where(valid_mat, (F - ref_arr[:, None]) ** 2, np.nan)
+    zone_mat = np.full((n, M), -1, dtype=np.int8)
+    for j in range(M):
+        vj = valid_mat[:, j]
+        if vj.any():
+            zc, _ = cm.clarke_zones(ref_arr[vj], F[vj, j])
+            zone_mat[vj, j] = zc
 
-    # ---- 3. Best-expert frequency per regime (Fair tie-breaking) ----
-    # Find minimum SE for each (t, regime) and split credit equally among all tied models
-    min_se = long.groupby(["t", "regime"])["se"].transform("min")
-    tied_best = long[np.isclose(long["se"], min_se, atol=1e-5)].copy()
-    tied_counts = tied_best.groupby(["t", "regime"])["model"].transform("count")
-    tied_best["weight"] = 1.0 / tied_counts
+    any_valid_row = valid_mat.any(axis=1)
+    unique_regimes = sorted(set(reg_arr[any_valid_row].tolist()))
 
-    present_models = [m for m in all_models if m in forecasts.columns]
+    # ---- 1 & 2. RMSE and CEG zone percentages per regime (+ OVERALL) ----
+    rmse_rows = []
+    ceg_rows = []
+    for rg in unique_regimes + ["OVERALL"]:
+        rmask = any_valid_row if rg == "OVERALL" else (reg_arr == rg)
+        for j, m_name in enumerate(present_models):
+            vm = rmask & valid_mat[:, j]
+            cnt = int(vm.sum())
+            if cnt == 0:
+                continue
+            rmse_rows.append({"regime": rg, "model": m_name, "rmse": float(np.sqrt(se_mat[vm, j].mean()))})
+            bc = np.bincount(zone_mat[vm, j], minlength=7)
+            row_c = {"regime": rg, "model": m_name}
+            for zi, zn in enumerate(CEG_ZONES):
+                row_c[zn] = float(bc[zi]) / cnt
+            row_c["AB"] = row_c["A"] + row_c["B"]
+            ceg_rows.append(row_c)
 
-    def _complete_freq(tied_df):
-        raw = tied_df.groupby(["regime", "model"])["weight"].sum()
-        totals = tied_df.groupby("regime")["weight"].sum().rename("total")
-        idx = pd.MultiIndex.from_product(
-            [totals.index.tolist(), present_models], names=["regime", "model"]
-        )
-        out = raw.reindex(idx, fill_value=0.0).reset_index(name="count")
-        out = out.merge(totals.reset_index(), on="regime")
-        out["freq"] = out["count"] / out["total"]
-        return out
+    rmse_df = pd.DataFrame(rmse_rows)
+    ceg_wide = pd.DataFrame(ceg_rows)
 
-    best_rmse_freq = _complete_freq(tied_best)
+    # ---- 3. Best-expert frequencies per regime (fair 1/k tie-breaking) ----
+    se_for_min = np.where(valid_mat, se_mat, np.inf)
+    min_se = se_for_min.min(axis=1, keepdims=True)
+    tied_rmse = valid_mat & np.isclose(se_mat, min_se, atol=1e-5)
+    w_rmse = np.where(tied_rmse, 1.0 / np.maximum(tied_rmse.sum(axis=1, keepdims=True), 1), 0.0)
 
-    # For A+B%: find minimum zone rank, break ties with minimum SE, split credit equally
-    zone_ranks = {"A": 1, "B": 2, "C": 3, "D1": 4, "D2": 4, "E1": 5, "E2": 5}
-    long["zone_rank"] = long["zone"].map(zone_ranks)
-    min_rank = long.groupby(["t", "regime"])["zone_rank"].transform("min")
-    cand = long[long["zone_rank"] == min_rank]
-    min_se_cand = cand.groupby(["t", "regime"])["se"].transform("min")
-    tied_ab = cand[np.isclose(cand["se"], min_se_cand, atol=1e-5)].copy()
-    tied_ab_counts = tied_ab.groupby(["t", "regime"])["model"].transform("count")
-    tied_ab["weight"] = 1.0 / tied_ab_counts
+    rank_mat = np.where(valid_mat, _ZONE_RANK_LUT[np.maximum(zone_mat, 0)], 99)
+    min_rank = rank_mat.min(axis=1, keepdims=True)
+    cand_ab = valid_mat & (rank_mat == min_rank)
+    se_cand = np.where(cand_ab, se_mat, np.inf)
+    min_se_cand = se_cand.min(axis=1, keepdims=True)
+    tied_ab = cand_ab & np.isclose(se_mat, min_se_cand, atol=1e-5)
+    w_ab = np.where(tied_ab, 1.0 / np.maximum(tied_ab.sum(axis=1, keepdims=True), 1), 0.0)
 
-    best_ab_freq = _complete_freq(tied_ab)
+    def _freq_df(w_mat):
+        rows_f = []
+        for rg in unique_regimes:
+            rmask = (reg_arr == rg) & any_valid_row
+            if not rmask.any():
+                continue
+            sums = w_mat[rmask].sum(axis=0)
+            tot = float(sums.sum())
+            if tot <= 0.0:
+                continue
+            for j, m_name in enumerate(present_models):
+                rows_f.append({"regime": rg, "model": m_name, "count": float(sums[j]),
+                               "total": tot, "freq": float(sums[j]) / tot})
+        return pd.DataFrame(rows_f)
 
     return dict(
         rmse=rmse_df,
         ceg=ceg_wide,
-        best_rmse=best_rmse_freq.rename(columns={"best_rmse_model": "model"}),
-        best_ab=best_ab_freq.rename(columns={"best_ab_model": "model"}),
+        best_rmse=_freq_df(w_rmse),
+        best_ab=_freq_df(w_ab),
     )
 
 
@@ -408,10 +343,12 @@ def main():
     for pid in patient_ids:
         print(f"  Processing {pid}...", end=" ", flush=True)
         try:
-            glucose   = _load_glucose(args.data_dir, pid)
             regimes   = _load_regimes(args.regimes_dir, pid)
             forecasts = _load_forecasts(args.forecast_root, pid,
                                         args.horizon, args.context)
+            grid = Grid.from_csv(os.path.join(args.data_dir, f"{pid}.csv"),
+                                 max_gap_min=GlobalValues.max_gap_min,
+                                 step_min=GlobalValues.grid_step_min)
         except FileNotFoundError as e:
             print(f"SKIP ({e})")
             continue
@@ -421,8 +358,6 @@ def main():
 
         # 5-minute grid: forecast rows are grid slots, so put glucose and regime labels on the same
         # rows and keep only scored rows (real reading + issued forecast, inside the eval window)
-        grid = Grid.from_csv(os.path.join(args.data_dir, f"{pid}.csv"), max_gap_min=GlobalValues.max_gap_min,
-                             step_min=GlobalValues.grid_step_min)
         n = min(len(grid), len(forecasts))
         forecasts = forecasts.iloc[:n].reset_index(drop=True)
         exp_cols = [c for c in GlobalValues.experts if c in forecasts.columns]

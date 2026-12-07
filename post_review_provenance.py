@@ -236,31 +236,62 @@ def match_readings(tm, gm, to, go, tol, scale=1.0, window_mode="symmetric"):
     original unit (1/18.0182 for BrisT1D). window_mode is 'symmetric' ([t-150s, t+150s]), 'right'
     ((t-300s, t]), 'right_left_closed' ([t-300s, t)), or 'left' ([t, t+300s)).
     Returns (category array, matched original time array (ns, -1))."""
+    tm = np.asarray(tm, dtype="int64")
     order = np.argsort(to, kind="stable")
-    to, go = np.asarray(to)[order], np.asarray(go)[order]
+    to, go = np.asarray(to, dtype="int64")[order], np.asarray(go, dtype=float)[order]
     vm = np.asarray(gm, float) * scale
-    cat = np.empty(len(tm), dtype=object)
-    mt = np.full(len(tm), -1, dtype="int64")
+    n_m = len(tm)
+    cat = np.empty(n_m, dtype=object)
+    mt = np.full(n_m, -1, dtype="int64")
+    if n_m == 0:
+        return cat, mt
+
     b, s = BIN_S * NS, SHIFT_S * NS
-    for i, (t, v) in enumerate(zip(tm, vm)):
-        lo, hi = _bin_bounds(to, t, window_mode)
-        cand = np.arange(lo, hi)
-        ok = cand[np.abs(go[cand] - v) <= tol + 1e-9]
-        if len(ok):
-            j = ok[np.argmin(np.abs(to[ok] - t))]
-            cat[i], mt[i] = "matched", to[j]
-            continue
+    tol_eps = tol + 1e-9
+
+    # Vectorized bin bounds across all MetaboNet readings at once
+    lo_all, hi_all = _bin_bounds(to, tm, window_mode)
+    cnt_all = hi_all - lo_all
+
+    # Fast path (>99% of readings): exactly 1 candidate in bin within tolerance
+    one = cnt_all == 1
+    one_idx = np.flatnonzero(one)
+    if len(one_idx):
+        lo_1 = lo_all[one_idx]
+        ok_1 = np.abs(go[lo_1] - vm[one_idx]) <= tol_eps
+        matched_1 = one_idx[ok_1]
+        cat[matched_1] = "matched"
+        mt[matched_1] = to[lo_1[ok_1]]
+        done = np.zeros(n_m, dtype=bool)
+        done[matched_1] = True
+        rem_idx = np.flatnonzero(~done)
+    else:
+        rem_idx = np.arange(n_m)
+
+    # Handle multi-candidate & unmatched readings (<1% of total) with exact fallback logic
+    for i in rem_idx.tolist():
+        t = int(tm[i])
+        v = float(vm[i])
+        lo = int(lo_all[i])
+        hi = int(hi_all[i])
+        if hi > lo:
+            go_slice = go[lo:hi]
+            ok_rel = np.flatnonzero(np.abs(go_slice - v) <= tol_eps)
+            if len(ok_rel):
+                j = lo + int(ok_rel[np.argmin(np.abs(to[lo + ok_rel] - t))])
+                cat[i], mt[i] = "matched", to[j]
+                continue
         found = False
         if window_mode in ("right", "right_left_closed", "left"):
-            if hi - lo >= 2 and abs(go[lo:hi].mean() - v) <= tol + 1e-9:
+            if hi - lo >= 2 and abs(float(go[lo:hi].mean()) - v) <= tol_eps:
                 found = True
         else:
-            lo2, hi2 = np.searchsorted(to, t - b, "left"), np.searchsorted(to, t + b, "right")
+            lo2, hi2 = int(np.searchsorted(to, t - b, "left")), int(np.searchsorted(to, t + b, "right"))
             for a in range(lo2, hi2):
                 for z in range(a + 1, hi2):
                     if to[z] - to[a] > b:
                         break
-                    if abs(go[a:z + 1].mean() - v) <= tol + 1e-9:
+                    if abs(float(go[a:z + 1].mean()) - v) <= tol_eps:
                         found = True
                         break
                 if found:
@@ -271,11 +302,12 @@ def match_readings(tm, gm, to, go, tol, scale=1.0, window_mode="symmetric"):
         shifted = False
         for sh in (s, -s):
             l3, h3 = _bin_bounds(to, t + sh, window_mode)
-            if np.any(np.abs(go[l3:h3] - v) <= tol + 1e-9):
+            if h3 > l3 and np.any(np.abs(go[l3:h3] - v) <= tol_eps):
                 shifted = True
+                break
         if shifted:
             cat[i] = "shift_1h"
-        elif len(cand) == 0:
+        elif hi == lo:
             cat[i] = "no_original"
         else:
             cat[i] = "value_diff"
@@ -285,20 +317,47 @@ def match_readings(tm, gm, to, go, tol, scale=1.0, window_mode="symmetric"):
 def alignment(reading_slots, slot_orig_ns, targets, h):
     """For scored target slots `targets`: (deviation minutes, origin_observed) for pairs where both the
     target reading and the origin reading have an original timestamp."""
-    rs = np.asarray(reading_slots)
-    dev, obs = [], []
-    for t in targets:
-        if slot_orig_ns.get(int(t), -1) < 0:
-            continue
-        k = np.searchsorted(rs, t - h, "right") - 1
-        if k < 0:
-            continue
-        o = int(rs[k])
-        if slot_orig_ns.get(o, -1) < 0:
-            continue
-        dev.append((slot_orig_ns[int(t)] - slot_orig_ns[o]) / NS / 60.0 - 5.0 * h)
-        obs.append(o == t - h)
-    return np.array(dev, float), np.array(obs, bool)
+    rs = np.asarray(reading_slots, dtype="int64")
+    t_arr = np.asarray(targets, dtype="int64")
+    if len(t_arr) == 0 or len(rs) == 0:
+        return np.array([], float), np.array([], bool)
+
+    if isinstance(slot_orig_ns, dict):
+        t_orig = np.array([slot_orig_ns.get(int(t), -1) for t in t_arr.tolist()], dtype="int64")
+        valid_t = t_orig >= 0
+        if not valid_t.any():
+            return np.array([], float), np.array([], bool)
+        t_v = t_arr[valid_t]
+        t_orig_v = t_orig[valid_t]
+        k = np.searchsorted(rs, t_v - h, "right") - 1
+        valid_k = k >= 0
+        if not valid_k.any():
+            return np.array([], float), np.array([], bool)
+        t_v, t_orig_v, k = t_v[valid_k], t_orig_v[valid_k], k[valid_k]
+        o_v = rs[k]
+        o_orig = np.array([slot_orig_ns.get(int(o), -1) for o in o_v.tolist()], dtype="int64")
+    else:
+        arr = np.asarray(slot_orig_ns, dtype="int64")
+        t_orig = np.where((t_arr >= 0) & (t_arr < len(arr)), arr[np.clip(t_arr, 0, len(arr) - 1)], -1)
+        valid_t = t_orig >= 0
+        if not valid_t.any():
+            return np.array([], float), np.array([], bool)
+        t_v = t_arr[valid_t]
+        t_orig_v = t_orig[valid_t]
+        k = np.searchsorted(rs, t_v - h, "right") - 1
+        valid_k = k >= 0
+        if not valid_k.any():
+            return np.array([], float), np.array([], bool)
+        t_v, t_orig_v, k = t_v[valid_k], t_orig_v[valid_k], k[valid_k]
+        o_v = rs[k]
+        o_orig = np.where((o_v >= 0) & (o_v < len(arr)), arr[np.clip(o_v, 0, len(arr) - 1)], -1)
+
+    valid_o = o_orig >= 0
+    if not valid_o.any():
+        return np.array([], float), np.array([], bool)
+    dev = (t_orig_v[valid_o] - o_orig[valid_o]) / NS / 60.0 - 5.0 * h
+    obs = (o_v[valid_o] == (t_v[valid_o] - h))
+    return dev.astype(float), obs.astype(bool)
 
 
 # ----------------------------------------------------------------------------- pooled P2
@@ -444,11 +503,15 @@ def main():
                     grid = ev.load_grid(ds, p["pid"])
                     sid = manifest[p["pid"]]
                     mm = match_by_sid.get(sid, {})
-                    slot_orig = {int(s): mm.get(int(np.datetime64(tt, "s").astype("int64")), -1)
-                                 for s, tt in zip(grid.reading_slots, grid.reading_times)}
                     F, y, mask, cols = p["F"], p["y"], p["mask"], p["cols"]
-                    matched = np.array([slot_orig.get(t, -1) >= 0 for t in range(len(y))])
-                    mask_m = mask & matched
+                    slot_orig_arr = np.full(len(y), -1, dtype="int64")
+                    if mm:
+                        rs_arr = np.asarray(grid.reading_slots, dtype="int64")
+                        rt_sec = grid.reading_times.astype("datetime64[s]").astype("int64")
+                        in_b = rs_arr < len(y)
+                        for s_i, ts_i in zip(rs_arr[in_b].tolist(), rt_sec[in_b].tolist()):
+                            slot_orig_arr[s_i] = mm.get(ts_i, -1)
+                    mask_m = mask & (slot_orig_arr >= 0)
                     n_sc += int(mask.sum())
                     n_m += int(mask_m.sum())
                     L = agg.online_losses(F, y, start, h)
@@ -461,7 +524,7 @@ def main():
                             r[col] = float(np.sqrt(np.mean(((F[:, k] - y) ** 2)[mk])))
                         rec[kind][p["pid"]] = r
                     if ctx == "full":
-                        d, o = alignment(grid.reading_slots, slot_orig, np.flatnonzero(mask), h)
+                        d, o = alignment(grid.reading_slots, slot_orig_arr, np.flatnonzero(mask), h)
                         dev_all.append(d)
                         obs_all.append(o)
                 share = n_m / max(n_sc, 1)

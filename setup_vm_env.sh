@@ -69,7 +69,7 @@ print('XGBoost:           ', xgboost.__version__)
 import neuralforecast
 print('NeuralForecast:    ', neuralforecast.__version__)
 
-from fast_engine import FastRollingSimulation, FastOnlineHedge
+from fast_engine import FastRollingSimulation
 print('Fast Engine:        Loaded successfully!')
 "
 

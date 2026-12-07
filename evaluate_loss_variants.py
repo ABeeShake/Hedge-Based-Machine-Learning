@@ -17,6 +17,7 @@ import glob
 import math
 import os
 import sys
+from collections import defaultdict
 
 import numpy as np
 
@@ -49,19 +50,19 @@ VARIANTS = (
 )
 
 
-def eval_variant(name, F, y, mask, h):
+def eval_variant(name, F, y, mask, h, L_sq=None):
     """Return (predictions, rmse_val, mae_val) for one named online loss/mixture variant."""
     if name == "Uniform":
         pred = np.nanmean(F, axis=1)
     elif name == "FTL":
-        L = agg.online_losses(F, y, START, h, loss_fn="squared")
+        L = L_sq if L_sq is not None else agg.online_losses(F, y, START, h, loss_fn="squared")
         pred, _ = agg.run_named("FTL", F, L, y, start=START, horizon=h)
     elif name.startswith("HBML-MixEG"):
         lfn = "mae" if name.endswith("-MAE") else "squared"
         if name.endswith("-interleaved"):
-            pred, _ = agg.run_interleaved_mixture_eg(F, np.zeros_like(F), y, start=START, horizon=h, loss_fn=lfn)
+            pred, _ = agg.run_interleaved_mixture_eg(F, F, y, start=START, horizon=h, loss_fn=lfn)
         else:
-            pred, _ = agg.run_mixture_eg(F, np.zeros_like(F), y, start=START, horizon=h, loss_fn=lfn)
+            pred, _ = agg.run_mixture_eg(F, F, y, start=START, horizon=h, loss_fn=lfn)
     else:
         loss_map = {
             "HBML-SE": "squared",
@@ -71,7 +72,8 @@ def eval_variant(name, F, y, mask, h):
             "HBML-Pinball20": "pinball20",
             "HBML-AsymHypo": "asym_hypo",
         }
-        L = agg.online_losses(F, y, START, h, loss_fn=loss_map[name])
+        lfn = loss_map[name]
+        L = L_sq if (lfn == "squared" and L_sq is not None) else agg.online_losses(F, y, START, h, loss_fn=lfn)
         pred, _ = agg.run_named(G.primary_hbml, F, L, y, start=START, horizon=h)
 
     err = pred[mask] - y[mask]
@@ -147,7 +149,7 @@ def run_loss_variants(datasets, outputs_root, out_dir, n_boot=2000, full_only=Fa
                     for j, c in enumerate(cols):
                         exp_rmses[c].append(ev.rmse(L_sq[:, j], mask))
                     for v in VARIANTS:
-                        pr, rv, mv = eval_variant(v, F, y, mask, h_steps)
+                        pr, rv, mv = eval_variant(v, F, y, mask, h_steps, L_sq=L_sq)
                         rmses[v].append(rv)
                         maes[v].append(mv)
                         if h_steps == 6 and ctx == "full":
@@ -192,12 +194,14 @@ def run_loss_variants(datasets, outputs_root, out_dir, n_boot=2000, full_only=Fa
                 # 30-min full-history matched-FAR hypoglycemia evaluation across all loss variants + Persistence + ARIMA
                 if h_steps == 6 and ctx == "full":
                     pp_rows = []
+                    pp_by_mt = defaultdict(list)
                     sweep_models = list(VARIANTS) + ["Persistence", "BestExpert"]
                     pers_idx = cols.index("Persistence")
                     best_idx = cols.index(best_exp_name)
                     for p_idx, p in enumerate(parts):
                         y, F, mask, pid = p["y"], p["F"], p["mask"], p["pid"]
                         dt_type = _d_type(ds, pid)
+                        ep_cache = ecw.find_hypo_episodes(y)
                         model_preds = {v: preds_by_var[v][p_idx][1] for v in VARIANTS}
                         model_preds["Persistence"] = F[:, pers_idx]
                         model_preds["BestExpert"] = F[:, best_idx]
@@ -208,6 +212,7 @@ def run_loss_variants(datasets, outputs_root, out_dir, n_boot=2000, full_only=Fa
                                     y, pr, mask, h_steps, thresh=thr,
                                     compute_parkes=False, diabetes_type=dt_type,
                                     warning_minutes=ecw.WARNING_MINUTES,
+                                    episodes_cache=ep_cache,
                                 )
                                 if r is None:
                                     continue
@@ -215,10 +220,11 @@ def run_loss_variants(datasets, outputs_root, out_dir, n_boot=2000, full_only=Fa
                                 r["threshold_mgdl"] = thr
                                 r["pid"] = pid
                                 pp_rows.append(r)
+                                pp_by_mt[(m_name, thr)].append(r)
 
                     for m_name in sweep_models:
                         for thr in ecw.SWEEP_THRESHOLDS:
-                            sub = [r for r in pp_rows if r["model"] == m_name and r["threshold_mgdl"] == thr]
+                            sub = pp_by_mt[(m_name, thr)]
                             ep_sum = sum(r["n_episodes"] for r in sub)
                             det_sum = sum(r["n_detected"] for r in sub)
                             ch_sum = sum(r["chance_detected_sum"] for r in sub)

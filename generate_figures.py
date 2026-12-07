@@ -13,11 +13,9 @@ import sys
 sys.path.append(os.path.abspath('.'))
 
 import ExpMethods.utils as util
-from ExpMethods.globals import GlobalValues
-import ExpMethods.simulate as sim 
-import ExpMethods.utils as utils
 import ExpMethods.visualizations as viz
-from ExpMethods.simulate import MixingMethods, AlphaMethods
+from ExpMethods.globals import GlobalValues
+utils = util
 
 # ---- Shared Plot Formatting Helpers ----
 _DATASET_DISPLAY = {"weinstock": "Weinstock", "cgmacros": "CGMacros"}
@@ -81,9 +79,18 @@ if __name__ == "__main__":
     all_files = glob(f"{OUTPUTS_ROOT}/weinstock/**/*_forecasts.csv", recursive = True)
     def _no_forecasts(path):
         # On the 5-minute grid, rows without an issued forecast are legitimately 0; a file is corrupted
-        # only if it has no forecast at all after the burn-in.
+        # only if it has no forecast at all after the burn-in. Fast path via sibling .meta.json when present.
+        import json
+        meta_path = path[:-4] + ".meta.json" if path.endswith(".csv") else ""
+        if meta_path and os.path.exists(meta_path):
+            try:
+                with open(meta_path) as mf:
+                    if int(json.load(mf).get("steps_completed", 0)) > 0:
+                        return False
+            except Exception:
+                pass
         try:
-            return not (pd.read_csv(path).iloc[GlobalValues.eval_start:] != 0).any().any()
+            return not (pd.read_csv(path, engine="c").iloc[GlobalValues.eval_start:] != 0).any().any()
         except Exception:
             return True
     corrupted_paths = [file for file in all_files if _no_forecasts(file)]
@@ -889,16 +896,21 @@ if __name__ == "__main__":
             files = list(set(glob(f"{OUTPUTS_ROOT}/{d}/h-{h}hr/context-{c}hr/regrets/*_fullregrets_eta{e}.csv")) - set(corrupted_paths))
             if not files:
                 continue
-            shapes = [pd.read_csv(path).shape for path in files]
-            max_len = max([shape[0] for shape in shapes])
-            max_col = max([shape[1] for shape in shapes])
-            padded_arrays = []
+            dfs = []
             for path in files:
                 df = pd.read_csv(path)
-                cols_to_drop = list(set(df.columns) & set(omit_models))
-                df.drop(cols_to_drop,axis=1,inplace=True)
-                arr, cols = df.to_numpy(), df.columns
-                padded_arrays.append(np.pad(arr, ((0,max_len - len(arr)), (0, max_col - arr.shape[1])), mode="constant", constant_values=np.nan))
+                cols_to_drop = [col for col in omit_models if col in df.columns]
+                if cols_to_drop:
+                    df.drop(cols_to_drop, axis=1, inplace=True)
+                dfs.append(df)
+            max_len = max(len(df) for df in dfs)
+            max_col = max(df.shape[1] for df in dfs)
+            cols = dfs[-1].columns
+            padded_arrays = [
+                np.pad(df.to_numpy(), ((0, max_len - len(df)), (0, max_col - df.shape[1])),
+                       mode="constant", constant_values=np.nan)
+                for df in dfs
+            ]
             stacked_arr = np.stack(padded_arrays)
             avg_regrets = pd.DataFrame(np.nanmean(stacked_arr, axis=0), columns=cols)
             c_vals = {col: GlobalValues.color_params[col] if not col.startswith("HBML") else GlobalValues.color_params["HBML"] for col in avg_regrets}

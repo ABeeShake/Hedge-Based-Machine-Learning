@@ -9,18 +9,20 @@ Outputs:
   - overleaf/tables/gamma_sensitivity.csv
 """
 
-import os
 import glob
+import os
+
 import numpy as np
 import pandas as pd
-import ExpMethods.simulate as sim
-import ExpMethods.utils as utils
-from ExpMethods.globals import GlobalValues
-import ExpMethods.evaluation as ev
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
-OUTPUTS_DIR = os.path.join(BASE_DIR, "Outputs")
+import ExpMethods.aggregators as agg
+import ExpMethods.common as cm
+import ExpMethods.evaluation as ev
+import ExpMethods.utils as utils
+
+BASE_DIR = cm.ROOT
+TABLES_DIR = cm.TABLES_DIR
+OUTPUTS_DIR = cm.OUTPUTS_DIR
 
 GAMMA_GRID = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 
@@ -57,28 +59,25 @@ def run_gamma_sensitivity():
             if not os.path.exists(l_path):
                 continue
                 
-            fc_df = pd.read_csv(f_path)
-            ls_df = pd.read_csv(l_path)
-            if "HoltWinters" in fc_df.columns:
-                fc_df["ETS"] = fc_df["HoltWinters"]
-            if "HoltWinters" in ls_df.columns:
-                ls_df["ETS"] = ls_df["HoltWinters"]
-                
+            f_mat, models = cm.load_forecasts_matrix(f_path)
+            if not models:
+                continue
             t_path = os.path.join(BASE_DIR, ds, f"{pid}.csv")
             s_path = os.path.join(dir_path, "settings", f"{pid}.json")
             if not os.path.exists(t_path) or not os.path.exists(s_path):
                 continue
             settings = utils.load_sim_settings(s_path)
-            y_rec = ev.targets_from_csv(t_path)          # 5-min grid, NaN = no real reading
-            n_pts = min(len(fc_df), len(y_rec))
+            y_rec = ev.load_targets(ds, pid)
+            if y_rec is None:
+                y_rec = ev.targets_from_csv(t_path)
+            n_pts = min(len(f_mat), len(y_rec))
+            f_mat = f_mat[:n_pts]
             y_rec = y_rec[:n_pts]
-            
-            models = [m for m in GlobalValues.experts if m in fc_df.columns]
-            f_dict = {m: fc_df[m].values[:n_pts] for m in models}
-            l_dict = sim.get_online_losses(f_dict, y_rec, **settings)
-            
-            mask = ev.scored_mask(np.column_stack([f_dict[m] for m in models]), y_rec)
-            patients.append((pid, f_dict, l_dict, y_rec, settings, mask))
+            start = int(settings.get("start", cm.START))
+            horizon = int(settings.get("horizon", h_steps))
+            l_mat = agg.online_losses(f_mat, y_rec, start=start, horizon=horizon)
+            mask = ev.scored_mask(f_mat, y_rec)
+            patients.append((pid, f_mat, l_mat, y_rec, start, horizon, mask))
             
         if not patients:
             continue
@@ -87,18 +86,15 @@ def run_gamma_sensitivity():
         
         for gamma in GAMMA_GRID:
             patient_rmses = []
-            for pid, f_dict, l_dict, y_rec, settings, mask in patients:
-                # Run SFH-DF
-                _, exp_l = sim.scale_free_hedge_df_forecast(
-                    f_dict, l_dict, gamma=gamma,
-                    save_weights=False, forecast_type="mean",
-                    targets=y_rec, **settings
+            for pid, f_mat, l_mat, y_rec, start, horizon, mask in patients:
+                _, exp_l = agg.run_hedge(
+                    f_mat, l_mat, y_rec, start=start, horizon=horizon,
+                    update="cumulative", scale="ema", gamma=gamma, alpha=0.0,
                 )
-                valid_l = np.asarray(exp_l, dtype=float)[mask[: len(exp_l)]]
+                valid_l = exp_l[mask[: len(exp_l)]]
                 if len(valid_l) < 30:
                     continue
-                rmse = np.sqrt(np.mean(valid_l))
-                patient_rmses.append(rmse)
+                patient_rmses.append(float(np.sqrt(np.mean(valid_l))))
                 
             mean_rmse = np.mean(patient_rmses) if patient_rmses else np.nan
             records.append({

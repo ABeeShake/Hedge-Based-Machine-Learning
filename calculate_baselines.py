@@ -79,14 +79,22 @@ def load_targets(ds, pid):
         return None
 
 
+_PART_IDS_CACHE = None
+_PIVOT_MEAN_CACHE = None
+
+
 def participant_ids(ds, h, ctx):
     """IDs retained in the main tables for this configuration (None = no restriction available)."""
+    global _PART_IDS_CACHE
     p = os.path.join(TABLES_DIR, "rmse_participant.csv")
     if os.path.exists(p):
-        df = pd.read_csv(p, dtype={"id": str, "context": str, "horizon": str})
-        df["h"] = df["horizon"].map(lambda v: 0.5 if v in ("half", "0.5") else float(v))
-        sel = df[(df.dataset == ds) & (df.h == h) & (df.context == ctx)]
-        return set(sel["id"].str.zfill(3)) if len(sel) else None
+        if _PART_IDS_CACHE is None or _PART_IDS_CACHE[0] != p:
+            df = pd.read_csv(p, dtype={"id": str, "context": str, "horizon": str})
+            df["h"] = df["horizon"].map(lambda v: 0.5 if v in ("half", "0.5") else float(v))
+            df["id"] = df["id"].str.zfill(3)
+            grouped = {k: set(g["id"]) for k, g in df.groupby(["dataset", "h", "context"])}
+            _PART_IDS_CACHE = (p, grouped)
+        return _PART_IDS_CACHE[1].get((ds, h, ctx))
     p = os.path.join(TABLES_DIR, f"rmse_dev_{ds}_h{str(h).replace('.0','').replace('.','p')}_c{ctx}.csv")
     if os.path.exists(p):
         return set(pd.read_csv(p, dtype={"id": str})["id"].str.zfill(3))
@@ -94,36 +102,39 @@ def participant_ids(ds, h, ctx):
 
 
 def table_hbml_mean(ds, h, ctx):
+    global _PIVOT_MEAN_CACHE
     p = os.path.join(TABLES_DIR, "rmse_pivot_mean.csv")
     if not os.path.exists(p):
         return np.nan
-    pv = pd.read_csv(p, dtype=str)
-    row = pv[(pv.dataset == ds) & (pv.model == "HBML") & (pv.horizon.astype(float) == h)]
-    if row.empty:
-        return np.nan
-    try:
-        return float(str(row.iloc[0][f"mean.{ctx}"]).replace("\\textbf{", "").replace("}", ""))
-    except (ValueError, KeyError):
-        return np.nan
+    if _PIVOT_MEAN_CACHE is None or _PIVOT_MEAN_CACHE[0] != p:
+        pv = pd.read_csv(p, dtype=str)
+        lookup = {}
+        for _, r in pv[pv["model"] == "HBML"].iterrows():
+            ds_k = r["dataset"]
+            h_k = float(r["horizon"])
+            for c_k in CONTEXTS:
+                try:
+                    lookup[(ds_k, h_k, c_k)] = float(str(r[f"mean.{c_k}"]).replace("\\textbf{", "").replace("}", ""))
+                except (ValueError, KeyError):
+                    pass
+        _PIVOT_MEAN_CACHE = (p, lookup)
+    return _PIVOT_MEAN_CACHE[1].get((ds, h, ctx), np.nan)
 
 
 def _one_participant(task):
+    from ExpMethods import common as cm
     ds, h, ctx, f = task
     steps = HORIZON_STEPS[h]
     pid = os.path.basename(f)[:3]
     y = load_targets(ds, pid)
-    try:
-        fdf = pd.read_csv(f)
-    except OSError:
-        return None
     if y is None:
         return None
-    if "HoltWinters" in fdf.columns and "ETS" not in fdf.columns:
-        fdf = fdf.rename(columns={"HoltWinters": "ETS"})
-    cols = [c for c in EXPERTS if c in fdf.columns]
+    try:
+        f_mat, cols = cm.load_forecasts_matrix(f, experts=EXPERTS)
+    except OSError:
+        return None
     if len(cols) < 2:
         return None
-    f_mat = fdf[cols].to_numpy(dtype=float)
     n = min(len(f_mat), len(y))
     if n < GlobalValues.eval_start + GlobalValues.eval_tail + 20:
         return None
@@ -153,7 +164,7 @@ def _one_participant(task):
 WORKERS = int(os.environ.get("SLURM_CPUS_PER_TASK", min(8, max(1, (os.cpu_count() or 2) - 1))))
 
 
-def evaluate_condition(ds, h, ctx):
+def evaluate_condition(ds, h, ctx, pool=None):
     fc_dir = os.path.join(OUTPUTS_DIR, ds, HORIZON_DIR[h], f"context-{ctx}hr", "forecasts")
     keep = participant_ids(ds, h, ctx)
     tasks = []
@@ -162,10 +173,12 @@ def evaluate_condition(ds, h, ctx):
         if name[3:] != "_forecasts.csv" or (keep is not None and name[:3] not in keep):
             continue
         tasks.append((ds, h, ctx, f))
-    if WORKERS > 1 and len(tasks) > 8:
+    if pool is not None and len(tasks) > 8:
+        res = pool.map(_one_participant, tasks, chunksize=4)
+    elif WORKERS > 1 and len(tasks) > 8:
         from multiprocessing import Pool
-        with Pool(WORKERS) as pool:
-            res = pool.map(_one_participant, tasks, chunksize=4)
+        with Pool(WORKERS) as local_pool:
+            res = local_pool.map(_one_participant, tasks, chunksize=4)
     else:
         res = [_one_participant(t) for t in tasks]
     return pd.DataFrame([r for r in res if r is not None])
@@ -173,40 +186,49 @@ def evaluate_condition(ds, h, ctx):
 
 def evaluate_baselines(allow_mismatch=False):
     parts, records = [], []
-    for ds in DATASETS:
-        for h in HORIZONS:
-            for ctx in CONTEXTS:
-                df = evaluate_condition(ds, h, ctx)
-                rec = dict(dataset=ds, horizon=h, context=ctx, n=len(df), status="ok")
-                ref = table_hbml_mean(ds, h, ctx)
-                if df.empty:
-                    rec["status"] = "no_forecasts"
-                elif not allow_mismatch and not np.isnan(ref) and abs(df["hbml"].mean() - ref) > 0.005 * ref:
-                    rec["status"] = "stale_forecasts"
-                    print(f"WARNING {ds} h={h} ctx={ctx}: HBML recomputed here = {df['hbml'].mean():.2f} but the main "
-                          f"table says {ref:.2f}. These forecasts are not the ones behind the tables; row left empty.")
-                if rec["status"] != "ok":
-                    if rec["status"] == "no_forecasts":
-                        print(f"WARNING {ds} h={h} ctx={ctx}: no forecast files found; row left empty.")
-                    for k in ["hbml_rmse", "best_expert_rmse"] + [f"{b}_rmse" for b in BASELINES]:
-                        rec[k] = np.nan
-                    rec["best_expert_name"] = ""
+    pool_ctx = None
+    if WORKERS > 1:
+        from multiprocessing import Pool
+        pool_ctx = Pool(WORKERS)
+    try:
+        for ds in DATASETS:
+            for h in HORIZONS:
+                for ctx in CONTEXTS:
+                    df = evaluate_condition(ds, h, ctx, pool=pool_ctx)
+                    rec = dict(dataset=ds, horizon=h, context=ctx, n=len(df), status="ok")
+                    ref = table_hbml_mean(ds, h, ctx)
+                    if df.empty:
+                        rec["status"] = "no_forecasts"
+                    elif not allow_mismatch and not np.isnan(ref) and abs(df["hbml"].mean() - ref) > 0.005 * ref:
+                        rec["status"] = "stale_forecasts"
+                        print(f"WARNING {ds} h={h} ctx={ctx}: HBML recomputed here = {df['hbml'].mean():.2f} but the main "
+                              f"table says {ref:.2f}. These forecasts are not the ones behind the tables; row left empty.")
+                    if rec["status"] != "ok":
+                        if rec["status"] == "no_forecasts":
+                            print(f"WARNING {ds} h={h} ctx={ctx}: no forecast files found; row left empty.")
+                        for k in ["hbml_rmse", "best_expert_rmse"] + [f"{b}_rmse" for b in BASELINES]:
+                            rec[k] = np.nan
+                        rec["best_expert_name"] = ""
+                        records.append(rec)
+                        continue
+                    parts.append(df)
+                    experts = [c for c in EXPERTS if c in df.columns]
+                    best = min(experts, key=lambda c: df[c].mean())
+                    rec.update(hbml_rmse=df["hbml"].mean(), best_expert_name=best, best_expert_rmse=df[best].mean())
+                    for b in BASELINES:
+                        d = df[b] - df["hbml"]  # positive = HBML better
+                        rec[f"{b}_rmse"] = df[b].mean()
+                        rec[f"hbml_reduction_vs_{b}_pct"] = 100.0 * (df[b].mean() - df["hbml"].mean()) / df[b].mean()
+                        rec[f"pct_improved_vs_{b}"] = 100.0 * float((d > 1e-3).mean())
+                        rec[f"wilcoxon_p_vs_{b}"] = wilcoxon_p(d.to_numpy())
                     records.append(rec)
-                    continue
-                parts.append(df)
-                experts = [c for c in EXPERTS if c in df.columns]
-                best = min(experts, key=lambda c: df[c].mean())
-                rec.update(hbml_rmse=df["hbml"].mean(), best_expert_name=best, best_expert_rmse=df[best].mean())
-                for b in BASELINES:
-                    d = df[b] - df["hbml"]  # positive = HBML better
-                    rec[f"{b}_rmse"] = df[b].mean()
-                    rec[f"hbml_reduction_vs_{b}_pct"] = 100.0 * (df[b].mean() - df["hbml"].mean()) / df[b].mean()
-                    rec[f"pct_improved_vs_{b}"] = 100.0 * float((d > 1e-3).mean())
-                    rec[f"wilcoxon_p_vs_{b}"] = wilcoxon_p(d.to_numpy())
-                records.append(rec)
-                print(f"{ds:9s} h={h:<3} ctx={ctx:<4s} n={len(df):<3d} persistence={rec['persistence_rmse']:6.2f} "
-                      f"climatology={rec['climatology_rmse']:6.2f} uniform={rec['uniform_rmse']:6.2f} "
-                      f"best({best})={rec['best_expert_rmse']:6.2f} HBML={rec['hbml_rmse']:6.2f}")
+                    print(f"{ds:9s} h={h:<3} ctx={ctx:<4s} n={len(df):<3d} persistence={rec['persistence_rmse']:6.2f} "
+                          f"climatology={rec['climatology_rmse']:6.2f} uniform={rec['uniform_rmse']:6.2f} "
+                          f"best({best})={rec['best_expert_rmse']:6.2f} HBML={rec['hbml_rmse']:6.2f}")
+    finally:
+        if pool_ctx is not None:
+            pool_ctx.close()
+            pool_ctx.join()
     out = pd.DataFrame(records)
     out.to_csv(os.path.join(TABLES_DIR, "baselines_comparison.csv"), index=False)
     if parts:

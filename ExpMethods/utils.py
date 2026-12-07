@@ -24,7 +24,6 @@ import os
 
 import numpy as np
 import pandas as pd
-import torch
 import json
 import re
 
@@ -32,8 +31,7 @@ from ExpMethods.globals import GlobalValues
 from glob import glob
 
 
-def to_np(array: [torch.Tensor,np.ndarray]):
-    
+def to_np(array):
     return array if isinstance(array, np.ndarray) else array.detach().cpu().numpy()
 
 

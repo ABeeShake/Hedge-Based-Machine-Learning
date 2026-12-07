@@ -30,21 +30,23 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 
 from ExpMethods import aggregators as agg  # noqa: E402
+from ExpMethods import common as cm  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
+from ExpMethods.common import find_hypo_episodes  # noqa: E402
 from ExpMethods.globals import GlobalValues as G  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION  # noqa: E402
 # Set HBML_EVAL_ENGINE=2.2 to run these analyses on the cached v2.2 forecasts before the v2.3 re-run.
 ENGINE_VERSION = os.environ.get("HBML_EVAL_ENGINE", ENGINE_VERSION)
 
-TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
-OUTPUTS_DIR = os.path.join(BASE_DIR, "Outputs")
+TABLES_DIR = cm.TABLES_DIR
+OUTPUTS_DIR = cm.OUTPUTS_DIR
 
-HORIZONS = [("half", "0.5", 6), ("2", "2", 24), ("5", "5", 60)]
-CONTEXTS = ["6", "12", "24", "full"]
-ALL_EXPERTS = list(G.experts)
+HORIZONS = cm.HORIZONS
+CONTEXTS = cm.CONTEXTS
+ALL_EXPERTS = list(cm.EXPERTS)
 PRIMARY_HBML = G.primary_hbml
-START = int(G.burn_in_steps)
-MIN_SCORED = int(getattr(G, "min_scored_points", 288))
+START = cm.START
+MIN_SCORED = cm.MIN_SCORED
 T2D_IDS = set(G.CGMacros.get("diabetic_ids", []))
 
 # Piecewise linear zone boundaries from Pfutzner et al. (2013), J Diabetes Sci Technol 7(5):1275-1281, Table 1
@@ -125,6 +127,49 @@ def parkes_error_grid_zone(r, p, diabetes_type=1):
     return "D"
 
 
+def _parkes_interp_vec(pts, r, default_y):
+    """Vectorized equivalent of _interp_y matching vertical-segment skip semantics."""
+    # Drop leading point of any vertical segment (x_i == x_{i+1}) to match `if x1 == x0: continue`
+    kept = [pts[i] for i in range(len(pts)) if i == len(pts) - 1 or pts[i][0] != pts[i + 1][0]]
+    xs = np.array([pt[0] for pt in kept], dtype=float)
+    ys = np.array([pt[1] for pt in kept], dtype=float)
+    out = np.interp(r, xs, ys)
+    out = np.where(r < pts[0][0], default_y, out)
+    return out
+
+
+def parkes_error_grid_counts(r, p, diabetes_type=1):
+    """Vectorized Parkes Error Grid (A, A+B) counts matching parkes_error_grid_zone exactly."""
+    r = np.asarray(r, dtype=float)
+    p = np.asarray(p, dtype=float)
+    fin = np.isfinite(r) & np.isfinite(p)
+    if not fin.any():
+        return 0, 0
+    rf, pf = r[fin], p[fin]
+    b = _PARKES_BOUNDS[2 if diabetes_type == 2 else 1]
+
+    up = pf >= rf
+    lo = ~up
+
+    # Upper side (p >= r)
+    ru, pu = rf[up], pf[up]
+    bu_end = b["B_upper"][-1][0]
+    cu_end = b["C_upper"][-1][0]
+    a_up = (ru > bu_end) | (pu <= _parkes_interp_vec(b["B_upper"], ru, 50.0))
+    b_up = (~a_up) & ((ru > cu_end) | (pu <= _parkes_interp_vec(b["C_upper"], ru, b["C_upper"][0][1])))
+
+    # Lower side (p < r)
+    rl, pl = rf[lo], pf[lo]
+    bl_val = np.where(rl >= 50.0, _parkes_interp_vec(b["B_lower"], rl, 0.0), 0.0)
+    a_lo = pl >= bl_val
+    c_x0 = b["C_lower"][0][0]
+    b_lo = (~a_lo) & ((rl < c_x0) | (pl >= _parkes_interp_vec(b["C_lower"], rl, 0.0)))
+
+    n_a = int(a_up.sum() + a_lo.sum())
+    n_ab = n_a + int(b_up.sum() + b_lo.sum())
+    return n_a, n_ab
+
+
 def load_retained_ids():
     """Return {(dataset, horizon_disp, context): set_of_ids} from rmse_participant.csv."""
     p = os.path.join(TABLES_DIR, "rmse_participant.csv")
@@ -163,23 +208,9 @@ def load_reference_means_and_counts(retained_ids):
 
 
 def load_forecasts_matrix(fc_path):
-    """Read raw expert forecast matrix matching GlobalValues.experts order."""
-    with open(fc_path, newline="") as f:
-        reader = csv.DictReader(f)
-        fieldnames = reader.fieldnames or []
-        cols = []
-        src_col = {}
-        for c in ALL_EXPERTS:
-            if c in fieldnames:
-                cols.append(c)
-                src_col[c] = c
-            elif c == "ETS" and "HoltWinters" in fieldnames:
-                cols.append(c)
-                src_col[c] = "HoltWinters"
-        rows = []
-        for r in reader:
-            rows.append([float(r[src_col[c]]) if r[src_col[c]] != "" else float("nan") for c in cols])
-    return cols, np.asarray(rows, dtype=float)
+    """Read raw expert forecast matrix matching GlobalValues.experts order (fast C-engine loader)."""
+    f_mat, cols = cm.load_forecasts_matrix(fc_path, experts=ALL_EXPERTS)
+    return cols, f_mat
 
 
 def run_participant(dataset, pid, fc_path, h_steps, root=None):
@@ -223,6 +254,7 @@ def run_participant(dataset, pid, fc_path, h_steps, root=None):
         "pid": pid,
         "y": y,
         "F": f_mat,
+        "L": l_mat,
         "cols": cols,
         "scored_mask": mask,
         "n_scored": n_scored,
@@ -240,66 +272,11 @@ def run_participant(dataset, pid, fc_path, h_steps, root=None):
 WARNING_MINUTES = (0, 10, 15, 20)
 
 
-def find_hypo_episodes(y, true_thresh=70.0, min_ep_slots=3, min_gap_slots=6, join_slots=2,
-                       onset_lookback_slots=6):
-    """True hypoglycaemic episodes on the full observed trajectory (every real reading, scored or not).
-
-    Readings < true_thresh are joined into runs across at most `join_slots` - 1 missing slots; runs
-    closer than `min_gap_slots` (30 min) are merged; runs with >= `min_ep_slots` readings below the
-    threshold (15 min) are episodes. Returns (episodes, n_left_censored): an episode is left-censored,
-    and excluded, when no real reading >= true_thresh lies in the `onset_lookback_slots` (30 min)
-    before its first low reading, because its onset time is then unknown (recording start, or onset
-    inside a gap).
-    """
-    y = np.asarray(y, dtype=float)
-    obs = np.flatnonzero(~np.isnan(y))
-    low = obs[y[obs] < true_thresh]
-    runs = []
-    for t in low:
-        t = int(t)
-        if runs and t - runs[-1][1] <= join_slots:
-            runs[-1][1] = t
-            runs[-1][2] += 1
-        else:
-            runs.append([t, t, 1])
-    merged = []
-    for st, en, k in runs:
-        if merged and st - merged[-1][1] < min_gap_slots:
-            merged[-1][1] = en
-            merged[-1][2] += k
-        else:
-            merged.append([st, en, k])
-    episodes, n_cens = [], 0
-    for st, en, k in merged:
-        if k < min_ep_slots:
-            continue
-        pre = y[max(0, st - onset_lookback_slots):st]
-        if not np.any(pre[~np.isnan(pre)] >= true_thresh):
-            n_cens += 1
-            continue
-        episodes.append((st, en))
-    return episodes, n_cens
-
-
 def evaluate_hypo_trajectory(y, pred, scored_mask, h, diabetes_type=1,
                              thresh=70.0, true_thresh=70.0, min_ep_slots=3, min_gap_slots=6,
-                             n_chance_shifts=200, compute_parkes=True, warning_minutes=WARNING_MINUTES):
-    """Pre-onset episode hypoglycaemia detection, warning time, chance baseline, point metrics, Parkes.
-
-    Episodes come from the full observed trajectory (find_hypo_episodes; left-censored episodes
-    excluded). An episode is *evaluable* when at least one forecast targeting it was issued before
-    onset (a scored target t in [st, en] with origin t - h < st); only evaluable episodes enter the
-    denominator. Alerts are scored forecasts below `thresh`. One-to-one matching: an episode is
-    detected at most once, by its earliest pre-onset alert; with minimum warning time W minutes it is
-    detected only if that alert's origin t - h is <= st - W/5 slots (W = 0: strictly before onset).
-    False alerts: alert clusters (alerts within `min_gap_slots` = 30 min merged, i.e. a 30-min
-    refractory period) with no real reading < true_thresh within +/- 2 slots. Rates use scored days
-    (scored targets / 288).
-
-    Chance baseline: the participant's alert sequence over scored targets is circularly shifted by
-    up to `n_chance_shifts` evenly spaced lags in [h + 12, n - h - 12] scored positions (wrapping
-    around the end of the record), and the mean pre-onset hit rate over lags is the chance sensitivity.
-    """
+                             n_chance_shifts=200, compute_parkes=True, warning_minutes=WARNING_MINUTES,
+                             episodes_cache=None):
+    """Pre-onset episode hypoglycaemia detection, warning time, chance baseline, point metrics, Parkes."""
     idx = np.flatnonzero(scored_mask)
     if len(idx) == 0:
         return None
@@ -308,30 +285,25 @@ def evaluate_hypo_trajectory(y, pred, scored_mask, h, diabetes_type=1,
     n_scored = len(idx)
     days = n_scored / 288.0
 
-    tp = fp = fn = tn = 0
-    parkes_a = parkes_ab = 0
-    for t in idx:
-        yt, pt = float(y[t]), float(pred[t])
-        if compute_parkes:
-            z = parkes_error_grid_zone(yt, pt, diabetes_type=diabetes_type)
-            if z == "A":
-                parkes_a += 1
-                parkes_ab += 1
-            elif z == "B":
-                parkes_ab += 1
-        is_hypo_true = yt < true_thresh
-        is_hypo_pred = pt < thresh
-        if is_hypo_true and is_hypo_pred:
-            tp += 1
-        elif not is_hypo_true and is_hypo_pred:
-            fp += 1
-        elif is_hypo_true and not is_hypo_pred:
-            fn += 1
-        else:
-            tn += 1
+    y_sc = y[idx]
+    p_sc = pred[idx]
+    is_hypo_true = y_sc < true_thresh
+    is_hypo_pred = p_sc < thresh
+    tp = int(np.sum(is_hypo_true & is_hypo_pred))
+    fp = int(np.sum((~is_hypo_true) & is_hypo_pred))
+    fn = int(np.sum(is_hypo_true & (~is_hypo_pred)))
+    tn = int(n_scored - tp - fp - fn)
+    if compute_parkes:
+        parkes_a, parkes_ab = parkes_error_grid_counts(y_sc, p_sc, diabetes_type=diabetes_type)
+    else:
+        parkes_a = parkes_ab = 0
 
-    all_eps, n_cens = find_hypo_episodes(y, true_thresh, min_ep_slots, min_gap_slots)
-    idx_pos = {int(slot): pos for pos, slot in enumerate(idx)}
+    if episodes_cache is None:
+        all_eps, n_cens = find_hypo_episodes(y, true_thresh, min_ep_slots, min_gap_slots)
+    else:
+        all_eps, n_cens = episodes_cache
+
+    idx_pos = {int(slot): pos for pos, slot in enumerate(idx.tolist())}
     episodes, ep_pre_positions = [], []
     for st, en in all_eps:
         pre_pos = [idx_pos[t] for t in range(st, min(en, st + h - 1) + 1) if t in idx_pos and t - h < st]
@@ -343,33 +315,28 @@ def evaluate_hypo_trajectory(y, pred, scored_mask, h, diabetes_type=1,
     detected_pre = detected_any = 0
     detected_w = {w: 0 for w in warning_minutes}
     lead_times_det_min, lead_times_all_min = [], []
+    alert_full = scored_mask & (pred < thresh)
     for st, en in episodes:
-        first_pre = None
-        any_hit = False
-        for t in range(st, en + 1):
-            if scored_mask[t] and pred[t] < thresh:
-                any_hit = True
-                if (t - h) < st and first_pre is None:
-                    first_pre = t
-        if any_hit:
+        ep_hits = np.flatnonzero(alert_full[st:en + 1]) + st
+        if len(ep_hits):
             detected_any += 1
-        # earliest alert issued before onset (largest warning) among targets in the episode
-        pre_alert_origins = [t - h for t in range(st, en + 1)
-                             if scored_mask[t] and (t - h) < st and pred[t] < thresh]
-        if first_pre is not None:
-            detected_pre += 1
-            lt = float(st - min(pre_alert_origins)) * 5.0
-            lead_times_det_min.append(lt)
-            lead_times_all_min.append(lt)
-            for w in warning_minutes:
-                if lt >= max(w, 5.0):
-                    detected_w[w] += 1
+            pre_hits = ep_hits[(ep_hits - h) < st]
+            if len(pre_hits):
+                detected_pre += 1
+                lt = float(st - int(pre_hits[0] - h)) * 5.0
+                lead_times_det_min.append(lt)
+                lead_times_all_min.append(lt)
+                for w in warning_minutes:
+                    if lt >= max(w, 5.0):
+                        detected_w[w] += 1
+            else:
+                lead_times_all_min.append(0.0)
         else:
             lead_times_all_min.append(0.0)
 
     chance_detected_sum = 0.0
     if episodes and n_chance_shifts > 0 and n_scored > 1:
-        alert_vec = (pred[idx] < thresh)
+        alert_vec = is_hypo_pred
         min_sep = h + 12
         lo = min_sep if n_scored > 2 * min_sep + 5 else 1
         hi = n_scored - min_sep if n_scored > 2 * min_sep + 5 else n_scored - 1
@@ -382,19 +349,15 @@ def evaluate_hypo_trajectory(y, pred, scored_mask, h, diabetes_type=1,
             hits = alert_vec[(p_arr - shifts[None, :]) % n_scored].any(axis=0)
             chance_detected_sum += float(np.mean(hits))
 
-    pred_runs = []
-    p_start = p_end = None
-    for t in idx:
-        if pred[t] < thresh:
-            if p_start is None:
-                p_start = p_end = int(t)
-            elif int(t) - p_end <= min_gap_slots:
-                p_end = int(t)
-            else:
-                pred_runs.append((p_start, p_end))
-                p_start = p_end = int(t)
-    if p_start is not None:
-        pred_runs.append((p_start, p_end))
+    alert_slots = idx[is_hypo_pred]
+    if len(alert_slots):
+        cuts = np.flatnonzero(np.diff(alert_slots) > min_gap_slots) + 1
+        starts = np.r_[0, cuts]
+        ends = np.r_[cuts, len(alert_slots)]
+        pred_runs = list(zip(alert_slots[starts].tolist(), alert_slots[ends - 1].tolist()))
+    else:
+        pred_runs = []
+
     false_clusters = 0
     true_clusters = 0
     n_tot = len(y)
@@ -432,47 +395,64 @@ def evaluate_hypo_trajectory(y, pred, scored_mask, h, diabetes_type=1,
 def matched_far_comparison(pp_rows, far_targets=(0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 1.0),
                            warning_minutes=WARNING_MINUTES, n_boot=2000, seed=7,
                            reference="HBML", comparators=("Persistence", "BestExpert")):
-    """Sensitivity at matched false-alert rates with participant-clustered bootstrap intervals.
-
-    pp_rows: one dict per (model, threshold, participant) with n_episodes, n_detected_w{W},
-    false_clusters and days. For each model the pooled curve over thresholds (false alerts per
-    scored day, pre-onset sensitivity) is linearly interpolated at each target rate; targets outside
-    a model's swept range are NaN (no extrapolation). Participants are resampled with replacement
-    (the same resample for every model), giving 95% percentile intervals for each sensitivity and
-    for the paired difference reference - comparator.
-    """
+    """Sensitivity at matched false-alert rates with participant-clustered bootstrap intervals."""
     models = sorted({r["model"] for r in pp_rows})
     thrs = sorted({float(r["threshold_mgdl"]) for r in pp_rows})
     pids = sorted({r["pid"] for r in pp_rows})
+    T_map = {t: i for i, t in enumerate(thrs)}
     P = {p: i for i, p in enumerate(pids)}
     keys = ["n_episodes", "false_clusters", "days"] + [f"n_detected_w{w}" for w in warning_minutes]
     A = {m: {k: np.zeros((len(thrs), len(pids))) for k in keys} for m in models}
     for r in pp_rows:
-        ti, pi = thrs.index(float(r["threshold_mgdl"])), P[r["pid"]]
+        ti, pi = T_map[float(r["threshold_mgdl"])], P[r["pid"]]
         for k in keys:
             A[r["model"]][k][ti, pi] = float(r[k])
 
-    def curve(m, w, wts):
-        ep = A[m]["n_episodes"] @ wts
-        det = A[m][f"n_detected_w{w}"] @ wts
-        far = (A[m]["false_clusters"] @ wts) / np.maximum(A[m]["days"] @ wts, 1e-9)
-        sens = np.where(ep > 0, 100.0 * det / np.maximum(ep, 1e-9), np.nan)
-        o = np.argsort(far, kind="stable")
-        far, sens = far[o], sens[o]
-        tgt = np.asarray(far_targets, dtype=float)
-        v = np.interp(tgt, far, sens)
-        v[(tgt < far[0]) | (tgt > far[-1])] = np.nan
-        return v
+    tgt = np.asarray(far_targets, dtype=float)
+
+    def _interp_curves(far_mat, sens_mat):
+        # far_mat, sens_mat: shape (n_thr, B) -> returns (B, len(tgt))
+        B = far_mat.shape[1]
+        out = np.full((B, len(tgt)), np.nan, dtype=float)
+        for b in range(B):
+            far = far_mat[:, b]
+            sens = sens_mat[:, b]
+            o = np.argsort(far, kind="stable")
+            f_s, s_s = far[o], sens[o]
+            v = np.interp(tgt, f_s, s_s)
+            v[(tgt < f_s[0]) | (tgt > f_s[-1])] = np.nan
+            out[b] = v
+        return out
 
     rng = np.random.default_rng(seed)
-    ones = np.ones(len(pids))
-    boots = [np.bincount(rng.integers(0, len(pids), len(pids)), minlength=len(pids)).astype(float)
-             for _ in range(n_boot)]
+    ones = np.ones((len(pids), 1), dtype=float)
+    W_boots = np.column_stack([
+        np.bincount(rng.integers(0, len(pids), len(pids)), minlength=len(pids)).astype(float)
+        for _ in range(n_boot)
+    ])
+
+    # Precompute model-level FAR and episode matrices across all bootstrap replicates (BLAS GEMM)
+    far_est = {}
+    far_bs = {}
+    ep_est = {}
+    ep_bs = {}
+    for m in models:
+        far_est[m] = (A[m]["false_clusters"] @ ones) / np.maximum(A[m]["days"] @ ones, 1e-9)
+        far_bs[m] = (A[m]["false_clusters"] @ W_boots) / np.maximum(A[m]["days"] @ W_boots, 1e-9)
+        ep_est[m] = A[m]["n_episodes"] @ ones
+        ep_bs[m] = A[m]["n_episodes"] @ W_boots
+
     rows = []
     n_with_ep = int((A[models[0]]["n_episodes"].max(axis=0) > 0).sum()) if models else 0
     for w in warning_minutes:
-        est = {m: curve(m, w, ones) for m in models}
-        bs = {m: np.array([curve(m, w, b) for b in boots]) for m in models}
+        det_key = f"n_detected_w{w}"
+        est = {}
+        bs = {}
+        for m in models:
+            s_est = np.where(ep_est[m] > 0, 100.0 * (A[m][det_key] @ ones) / np.maximum(ep_est[m], 1e-9), np.nan)
+            s_bs = np.where(ep_bs[m] > 0, 100.0 * (A[m][det_key] @ W_boots) / np.maximum(ep_bs[m], 1e-9), np.nan)
+            est[m] = _interp_curves(far_est[m], s_est)[0]
+            bs[m] = _interp_curves(far_bs[m], s_bs)
         for j, f in enumerate(far_targets):
             for m in models:
                 lo, hi = np.nanpercentile(bs[m][:, j], [2.5, 97.5]) if np.isfinite(est[m][j]) else (np.nan, np.nan)
@@ -494,46 +474,60 @@ _REGIME_CACHE = {}
 
 
 def classify_regimes_stdlib(dataset, pid, y):
-    """Classify timesteps into the 7 operational regimes matching compute_regimes.py."""
+    """Vectorized classification of timesteps into the 7 operational regimes matching compute_regimes.py."""
     key = (dataset, pid, len(y))
     if key in _REGIME_CACHE:
         return _REGIME_CACHE[key]
-    n = len(y)
-    regimes = ["STABLE"] * n
-    for t in range(n):
-        gt = float(y[t])
-        if not math.isfinite(gt):
-            regimes[t] = "UNKNOWN"
-            continue
-        w_s = [(i, float(y[t - 5 + i])) for i in range(6) if 0 <= t - 5 + i < n and math.isfinite(y[t - 5 + i])]
-        if len(w_s) >= 3:
-            xm = sum(p[0] for p in w_s) / len(w_s)
-            ym = sum(p[1] for p in w_s) / len(w_s)
-            den = sum((p[0] - xm) ** 2 for p in w_s)
-            slope = sum((p[0] - xm) * (p[1] - ym) for p in w_s) / den if den > 0 else 0.0
-        else:
-            slope = float("nan")
-        w_v = [float(y[tau]) for tau in range(max(0, t - 11), t + 1) if math.isfinite(y[tau])]
-        if len(w_v) >= 6:
-            vm = sum(w_v) / len(w_v)
-            var = sum((x - vm) ** 2 for x in w_v) / (len(w_v) - 1)
-        else:
-            var = float("nan")
+    y_arr = np.asarray(y, dtype=float)
+    n = len(y_arr)
+    if n == 0:
+        _REGIME_CACHE[key] = []
+        return []
 
-        reg = "STABLE"
-        if math.isfinite(slope) and slope < -1.5:
-            reg = "FALLING"
-        if math.isfinite(slope) and slope > 1.5:
-            reg = "RISING"
-        if math.isfinite(var) and var >= 100.0:
-            reg = "HIGHVAR"
-        if math.isfinite(slope) and ((50.0 < gt < 70.0 and slope > 0.0) or (180.0 < gt < 200.0 and slope < 0.0)):
-            reg = "RECOVERY"
-        if gt < 80.0 and math.isfinite(slope) and slope < -1.0:
-            reg = "HYPO_TRANS"
-        if reg == "STABLE" and not (70.0 <= gt <= 180.0):
-            reg = "STABLE_OOR"   # stable but outside 70-180 mg/dL: not euglycaemia
-        regimes[t] = reg
+    # 6-point trailing window OLS slope (x = 0..5)
+    y_pad6 = np.concatenate([np.full(5, np.nan), y_arr])
+    win6 = np.lib.stride_tricks.sliding_window_view(y_pad6, 6)  # (n, 6)
+    m6 = np.isfinite(win6)
+    cnt6 = m6.sum(axis=1)
+    x6 = np.arange(6, dtype=float)[None, :]
+    w6_z = np.where(m6, win6, 0.0)
+    x6_m = np.where(m6, x6, 0.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        xm = x6_m.sum(axis=1) / cnt6
+        ym = w6_z.sum(axis=1) / cnt6
+        dx = np.where(m6, x6 - xm[:, None], 0.0)
+        dy = np.where(m6, win6 - ym[:, None], 0.0)
+        den = (dx * dx).sum(axis=1)
+        slope = np.where(cnt6 >= 3, np.where(den > 0, (dx * dy).sum(axis=1) / den, 0.0), np.nan)
+
+    # 12-point trailing sample variance (ddof=1, min 6 finite points)
+    y_pad12 = np.concatenate([np.full(11, np.nan), y_arr])
+    win12 = np.lib.stride_tricks.sliding_window_view(y_pad12, 12)  # (n, 12)
+    m12 = np.isfinite(win12)
+    cnt12 = m12.sum(axis=1)
+    w12_z = np.where(m12, win12, 0.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        vm = w12_z.sum(axis=1) / cnt12
+        dv = np.where(m12, win12 - vm[:, None], 0.0)
+        var = np.where(cnt12 >= 6, (dv * dv).sum(axis=1) / np.maximum(cnt12 - 1, 1), np.nan)
+
+    fin_y = np.isfinite(y_arr)
+    fin_s = np.isfinite(slope)
+    fin_v = np.isfinite(var)
+
+    # Precedence matches original sequential if-overrides exactly
+    reg = np.full(n, "STABLE", dtype=object)
+    reg[fin_s & (slope < -1.5)] = "FALLING"
+    reg[fin_s & (slope > 1.5)] = "RISING"
+    reg[fin_v & (var >= 100.0)] = "HIGHVAR"
+    rec_mask = fin_s & (((y_arr > 50.0) & (y_arr < 70.0) & (slope > 0.0)) |
+                        ((y_arr > 180.0) & (y_arr < 200.0) & (slope < 0.0)))
+    reg[rec_mask] = "RECOVERY"
+    reg[(y_arr < 80.0) & fin_s & (slope < -1.0)] = "HYPO_TRANS"
+    reg[(reg == "STABLE") & ~((y_arr >= 70.0) & (y_arr <= 180.0))] = "STABLE_OOR"
+    reg[~fin_y] = "UNKNOWN"
+
+    regimes = reg.tolist()
     _REGIME_CACHE[key] = regimes
     return regimes
 
@@ -818,37 +812,34 @@ def main():
 
                     for r in p_res:
                         y_r = r["y"]
-                        regs = classify_regimes_stdlib(ds, r["pid"], y_r)
-                        mask_r = r["scored_mask"]
-                        p_hb = r["pred_primary"]
-                        F_r = r["F"]
-                        p_se_hb = defaultdict(list)
-                        p_se_ex = {c: defaultdict(list) for c in cols}
-                        for t_i in np.flatnonzero(mask_r):
-                            rg = regs[t_i]
-                            if rg not in reg_win_counts:
-                                continue
-                            tot_scored += 1
-                            reg_step_counts[rg] += 1
-                            yt = float(y_r[t_i])
-                            ehb = (float(p_hb[t_i]) - yt) ** 2
-                            p_se_hb[rg].append(ehb)
-                            ex_errs = {}
-                            for k_i, c in enumerate(cols):
-                                e_k = (float(F_r[t_i, k_i]) - yt) ** 2
-                                p_se_ex[c][rg].append(e_k)
-                                ex_errs[c] = e_k
-                            ex_errs["HBML"] = ehb
-                            min_e = min(ex_errs.values())
-                            tied = [m for m, val in ex_errs.items() if abs(val - min_e) <= 1e-6]
-                            for m in tied:
-                                reg_win_counts[rg][m] += 1.0 / len(tied)
-
+                        regs = np.asarray(classify_regimes_stdlib(ds, r["pid"], y_r), dtype=object)
+                        idx_r = np.flatnonzero(r["scored_mask"])
+                        if len(idx_r) == 0:
+                            continue
+                        regs_sc = regs[idx_r]
+                        yt_sc = y_r[idx_r]
+                        se_hb = (r["pred_primary"][idx_r] - yt_sc) ** 2
+                        se_ex = (r["F"][idx_r] - yt_sc[:, None]) ** 2  # (n_sc, K)
+                        se_all = np.column_stack([se_ex, se_hb])       # (n_sc, K+1), last col = HBML
+                        min_e = se_all.min(axis=1, keepdims=True)
+                        tied = np.abs(se_all - min_e) <= 1e-6
+                        weights = tied / tied.sum(axis=1, keepdims=True)
+                        all_names = list(cols) + ["HBML"]
                         for rg in reg_order:
-                            if p_se_hb[rg]:
-                                reg_se_hbml[rg].append(math.sqrt(sum(p_se_hb[rg]) / len(p_se_hb[rg])))
-                                for c in cols:
-                                    reg_se_exp[c][rg].append(math.sqrt(sum(p_se_ex[c][rg]) / len(p_se_ex[c][rg])))
+                            rmask = regs_sc == rg
+                            cnt = int(rmask.sum())
+                            if cnt == 0:
+                                continue
+                            tot_scored += cnt
+                            reg_step_counts[rg] += cnt
+                            reg_se_hbml[rg].append(float(np.sqrt(se_hb[rmask].mean())))
+                            ex_rmses = np.sqrt(se_ex[rmask].mean(axis=0))
+                            for k_i, c in enumerate(cols):
+                                reg_se_exp[c][rg].append(float(ex_rmses[k_i]))
+                            win_sums = weights[rmask].sum(axis=0)
+                            for m_i, m_name in enumerate(all_names):
+                                if win_sums[m_i] > 0.0:
+                                    reg_win_counts[rg][m_name] += float(win_sums[m_i])
 
                     for rg in reg_order:
                         if not reg_se_hbml[rg]:

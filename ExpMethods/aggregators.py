@@ -34,6 +34,7 @@ Algorithm 1 in the manuscript  recursive    decay_max     1/n^2
     "d"       : a_n = 1 / (n + 1)        (n = number of updates so far)
     "fd"      : a_n = 1 / (n + 1)^2
 """
+import math
 import numpy as np
 
 EPS = 1e-8
@@ -124,6 +125,141 @@ def alpha_value(alpha, n):
     return float(alpha)
 
 
+def _alpha_array(alpha, n_act):
+    """Vectorized sharing rates for update counts 1..n_act."""
+    if alpha is None or alpha == 0.0:
+        return None
+    if isinstance(alpha, str):
+        if alpha in ("0", "none", ""):
+            return None
+        if alpha == "fd":
+            n = np.arange(1, n_act + 1, dtype=float)
+            return 1.0 / ((n + 1.0) ** 2)
+        if alpha == "d":
+            n = np.arange(1, n_act + 1, dtype=float)
+            return 1.0 / (n + 1.0)
+        val = float(alpha)
+        return None if val <= 0.0 else np.full(n_act, val, dtype=float)
+    if callable(alpha):
+        return np.array([float(alpha(i)) for i in range(1, n_act + 1)], dtype=float)
+    val = float(alpha)
+    return None if val <= 0.0 else np.full(n_act, val, dtype=float)
+
+
+def _compute_scale_array(l_top, scale, gamma, lnK):
+    """Compute per-active-update loss scale L_t matching scalar run_hedge semantics."""
+    if scale == "sqrt_sum_sq":
+        return np.sqrt(np.cumsum(l_top * l_top) / lnK)
+    if scale == "running_max":
+        return np.maximum(EPS, np.maximum.accumulate(l_top))
+    n = len(l_top)
+    out = np.empty(n, dtype=float)
+    L = EPS
+    one_m = 1.0 - gamma
+    if scale == "ema":
+        for i, x in enumerate(l_top.tolist()):
+            L = one_m * L + gamma * x
+            out[i] = L
+    else:  # decay_max
+        for i, x in enumerate(l_top.tolist()):
+            d = one_m * L
+            L = x if x > d else d
+            out[i] = L
+    return out
+
+
+def _run_hedge_vectorized(f_mat, l_mat, y, ok, *, start, horizon, update, scale, gamma,
+                          alpha, return_weights):
+    """Exact vectorized path for cumulative and FTL updates (covers HBML-SFH-Sqrt, SFHDF, FTL)."""
+    T, K = l_mat.shape
+    lnK = max(float(np.log(max(K, 2))), 1e-12)
+    W = np.ones((T + 1, K), dtype=float) / K if return_weights else None
+    out_f = np.zeros(T, dtype=float)
+    out_l = np.zeros(T, dtype=float)
+
+    if start >= T:
+        return (out_f, out_l, W) if return_weights else (out_f, out_l)
+
+    l_slice = l_mat[start:]
+    active = np.any(l_slice != 0.0, axis=1)
+    act_idx = np.flatnonzero(active)
+    n_act = len(act_idx)
+
+    if n_act > 0:
+        l_act = l_slice[act_idx]
+        nan_mask = np.isnan(l_act)
+        has_nan = bool(nan_mask.any())
+        if has_nan:
+            all_nan = nan_mask.all(axis=1)
+            with np.errstate(all="ignore"):
+                row_max = np.nanmax(l_act, axis=1)
+            row_max = np.where(all_nan, 0.0, row_max)
+            l_safe = np.where(nan_mask, row_max[:, None], l_act)
+        else:
+            l_safe = l_act
+
+        l_top = l_safe.max(axis=1)
+        L_eff = np.maximum(_compute_scale_array(l_top, scale, gamma, lnK), EPS)
+        cum = np.cumsum(l_safe, axis=0)
+
+        if update == "ftl":
+            c_masked = np.where(nan_mask, np.inf, cum) if has_nan else cum
+            best_val = c_masked.min(axis=1, keepdims=True)
+            leaders = np.isclose(c_masked, best_val, rtol=1e-12, atol=1e-12)
+            v = leaders.astype(float) / np.maximum(leaders.sum(axis=1, keepdims=True), 1)
+        else:
+            log_w = -cum / L_eff[:, None]
+            if has_nan:
+                log_w = np.where(nan_mask, -np.inf, log_w)
+            finite = np.isfinite(log_w)
+            row_has_fin = finite.any(axis=1)
+            lw_max = np.where(finite, log_w, -np.inf).max(axis=1)
+            lw_max = np.where(row_has_fin, lw_max, 0.0)[:, None]
+            with np.errstate(invalid="ignore"):
+                v = np.where(finite, np.exp(np.where(finite, log_w - lw_max, -np.inf)), 0.0)
+            s = v.sum(axis=1, keepdims=True)
+            good = row_has_fin[:, None] & (s > 1e-12)
+            v = np.where(good, v / np.where(good, s, 1.0), 1.0 / K)
+
+        a_arr = _alpha_array(alpha, n_act)
+        if a_arr is not None:
+            a_col = a_arr[:, None]
+            w_act = np.where(a_col > 0.0, (1.0 - a_col) * v + a_col / K, v)
+        else:
+            w_act = v
+
+        w_table = np.empty((n_act + 1, K), dtype=float)
+        w_table[0] = 1.0 / K
+        w_table[1:] = w_act
+        step_idx = np.cumsum(active)
+        w_all = w_table[step_idx]
+    else:
+        w_all = np.full((T - start, K), 1.0 / K, dtype=float)
+
+    if return_weights:
+        W[start + 1:] = w_all
+
+    t0 = start + horizon
+    if t0 < T:
+        m = T - t0
+        w_pred = w_all[:m]
+        pred = np.nansum(w_pred * f_mat[t0:T], axis=1)
+        out_f[t0:T] = pred
+        if y is not None:
+            y_end = min(T, len(y))
+            if y_end > t0:
+                ny = y_end - t0
+                sq = (pred[:ny] - y[t0:y_end]) ** 2
+                out_l[t0:y_end] = np.where(ok[t0:y_end], sq, np.nan)
+            if y_end < T:
+                ny = max(0, y_end - t0)
+                out_l[max(t0, y_end):T] = np.nansum(w_pred[ny:] * l_mat[max(t0, y_end):T], axis=1)
+        else:
+            out_l[t0:T] = np.nansum(w_pred * l_mat[t0:T], axis=1)
+
+    return (out_f, out_l, W) if return_weights else (out_f, out_l)
+
+
 def run_hedge(f_mat, l_mat, targets=None, *, start, horizon, update="cumulative",
               scale="ema", gamma=0.2, alpha=0.0, return_weights=False):
     """Run one aggregator over a single participant.
@@ -140,87 +276,169 @@ def run_hedge(f_mat, l_mat, targets=None, *, start, horizon, update="cumulative"
     T, K = l_mat.shape
     y = None if targets is None else np.asarray(targets, dtype=float).ravel()
     gamma = float(gamma)
+    ok = scorable(f_mat, y) if y is not None else np.ones(T, dtype=bool)
 
-    cum = np.zeros(K)
+    if update in ("cumulative", "ftl"):
+        return _run_hedge_vectorized(
+            f_mat, l_mat, y, ok, start=start, horizon=horizon, update=update,
+            scale=scale, gamma=gamma, alpha=alpha, return_weights=return_weights,
+        )
+
+    # Lean scalar loop for recursive updates (HBML-FS / Rec-NoShare)
     L = EPS
     sum_sq = 0.0
-    lnK = max(float(np.log(max(K, 2))), 1e-12)
-    w = np.ones(K) / K
-    W = np.ones((T + 1, K)) / K if return_weights else None
-    out_f = np.zeros(T)
-    out_l = np.zeros(T)
-    ok = scorable(f_mat, y) if y is not None else np.ones(T, dtype=bool)
+    lnK = max(math.log(max(K, 2)), 1e-12)
+    invK = 1.0 / K
+    w = [invK] * K
+    W = np.ones((T + 1, K), dtype=float) / K if return_weights else None
+    out_f = np.zeros(T, dtype=float)
+    out_l = np.zeros(T, dtype=float)
     n_upd = 0
 
+    f_rows = f_mat.tolist()
+    l_rows = l_mat.tolist()
+    y_list = None if y is None else y.tolist()
+    y_len = 0 if y_list is None else len(y_list)
+    ok_list = ok.tolist()
+    one_m_g = 1.0 - gamma
+    _exp = math.exp
+    _log = math.log
+    _isnan = math.isnan
+    _isfinite = math.isfinite
+
+    alpha_kind = 0  # 0=none/zero, 1=const, 2=d, 3=fd, 4=callable
+    alpha_const = 0.0
+    if alpha is not None:
+        if isinstance(alpha, str):
+            if alpha == "fd":
+                alpha_kind = 3
+            elif alpha == "d":
+                alpha_kind = 2
+            elif alpha not in ("0", "none", ""):
+                alpha_const = float(alpha)
+                alpha_kind = 1 if alpha_const > 0.0 else 0
+        elif callable(alpha):
+            alpha_kind = 4
+        else:
+            alpha_const = float(alpha)
+            alpha_kind = 1 if alpha_const > 0.0 else 0
+
     for g in range(start, T):
-        l = l_mat[g]
-        if not (l == 0).all():
-            nan_mask = np.isnan(l)
-            if nan_mask.any():
-                fill = np.nanmax(l) if not nan_mask.all() else 0.0
-                l_safe = np.where(nan_mask, fill, l)
+        row_l = l_rows[g]
+        any_nz = False
+        for k in range(K):
+            if row_l[k] != 0.0:
+                any_nz = True
+                break
+        if any_nz:
+            has_nan = False
+            l_max = -math.inf
+            for k in range(K):
+                lk = row_l[k]
+                if _isnan(lk):
+                    has_nan = True
+                elif lk > l_max:
+                    l_max = lk
+            if has_nan:
+                fill = 0.0 if l_max == -math.inf else l_max
+                l_safe = [fill if _isnan(lk) else lk for lk in row_l]
+                l_top = max(l_safe)
             else:
-                l_safe = l
-            l_top = float(l_safe.max())
+                l_safe = row_l
+                l_top = l_max
+
             if scale == "ema":
-                L = (1.0 - gamma) * L + gamma * l_top
+                L = one_m_g * L + gamma * l_top
             elif scale == "decay_max":
-                L = max((1.0 - gamma) * L, l_top)
+                d = one_m_g * L
+                L = l_top if l_top > d else d
             elif scale == "sqrt_sum_sq":
                 sum_sq += l_top * l_top
-                L = float(np.sqrt(sum_sq / lnK))
+                L = math.sqrt(sum_sq / lnK)
             else:
-                L = max(L, l_top)
-            L_eff = max(L, EPS)
+                if l_top > L:
+                    L = l_top
+            L_eff = L if L > EPS else EPS
+            inv_L = 1.0 / L_eff
 
-            if update == "ftl":
-                cum = cum + l_safe
-                c_masked = np.where(nan_mask, np.inf, cum)
-                best_val = np.min(c_masked)
-                leaders = np.isclose(c_masked, best_val, rtol=1e-12, atol=1e-12)
-                v = leaders.astype(float) / max(int(leaders.sum()), 1)
-            elif update == "cumulative":
-                cum = cum + l_safe
-                log_w = -cum / L_eff
-                if nan_mask.any():
-                    log_w = np.where(nan_mask, -np.inf, log_w)
-                finite = np.isfinite(log_w)
-                if finite.any():
-                    v = np.exp(log_w - log_w[finite].max())
-                    v[~finite] = 0.0
-                    s = v.sum()
-                    v = v / s if s > 1e-12 else np.ones(K) / K
+            l_min = min(l_safe)
+            log_w = [0.0] * K
+            max_lw = -math.inf
+            has_fin = False
+            for k in range(K):
+                if has_nan and _isnan(row_l[k]):
+                    log_w[k] = -math.inf
+                    continue
+                wk = w[k]
+                lw = (-math.inf) if wk <= 0.0 else (_log(wk) - (l_safe[k] - l_min) * inv_L)
+                log_w[k] = lw
+                if _isfinite(lw):
+                    has_fin = True
+                    if lw > max_lw:
+                        max_lw = lw
+
+            if has_fin:
+                v = [0.0] * K
+                s = 0.0
+                for k in range(K):
+                    lw = log_w[k]
+                    if _isfinite(lw):
+                        ek = _exp(lw - max_lw)
+                        v[k] = ek
+                        s += ek
+                if s > 1e-12:
+                    inv_s = 1.0 / s
+                    v = [vk * inv_s for vk in v]
                 else:
-                    v = np.ones(K) / K
+                    v = [invK] * K
             else:
-                with np.errstate(divide="ignore"):
-                    log_w = np.log(w) - (l_safe - l_safe.min()) / L_eff
-                if nan_mask.any():
-                    log_w = np.where(nan_mask, -np.inf, log_w)
-                finite = np.isfinite(log_w)
-                if finite.any():
-                    v = np.exp(log_w - log_w[finite].max())
-                    v[~finite] = 0.0
-                    s = v.sum()
-                    v = v / s if s > 1e-12 else np.ones(K) / K
-                else:
-                    v = np.ones(K) / K
+                v = [invK] * K
 
             n_upd += 1
-            a = alpha_value(alpha, n_upd)
-            w = (1.0 - a) * v + a / K if a > 0.0 else v
+            if alpha_kind == 0:
+                w = v
+            else:
+                if alpha_kind == 1:
+                    a = alpha_const
+                elif alpha_kind == 2:
+                    a = 1.0 / (n_upd + 1)
+                elif alpha_kind == 3:
+                    np1 = n_upd + 1
+                    a = 1.0 / (np1 * np1)
+                else:
+                    a = float(alpha(n_upd))
+                if a > 0.0:
+                    one_m_a = 1.0 - a
+                    a_k = a * invK
+                    w = [one_m_a * vk + a_k for vk in v]
+                else:
+                    w = v
 
         if return_weights:
             W[g + 1] = w
         t_target = g + horizon
         if t_target < T:
-            pred = np.nansum(w * f_mat[t_target])
+            fr = f_rows[t_target]
+            pred = 0.0
+            for k in range(K):
+                fk = fr[k]
+                if not _isnan(fk):
+                    pred += w[k] * fk
             out_f[t_target] = pred
-            if y is not None and t_target < len(y):
-                # rows that are not scorable get NaN, so they can never enter an RMSE by accident
-                out_l[t_target] = (pred - y[t_target]) ** 2 if ok[t_target] else np.nan
+            if y_list is not None and t_target < y_len:
+                if ok_list[t_target]:
+                    diff = pred - y_list[t_target]
+                    out_l[t_target] = diff * diff
+                else:
+                    out_l[t_target] = math.nan
             else:
-                out_l[t_target] = np.nansum(w * l_mat[t_target])
+                lr = l_rows[t_target]
+                lsum = 0.0
+                for k in range(K):
+                    lk = lr[k]
+                    if not _isnan(lk):
+                        lsum += w[k] * lk
+                out_l[t_target] = lsum
 
     if return_weights:
         return out_f, out_l, W
@@ -302,47 +520,129 @@ def run_mixture_eg(f_mat, l_mat, targets, *, start, horizon, loss_fn="squared",
     f_mat = np.asarray(f_mat, dtype=float)
     y = np.asarray(targets, dtype=float).ravel()
     T, K = f_mat.shape
-    lnK = max(float(np.log(max(K, 2))), 1e-12)
-    w = np.ones(K) / K
-    cum_g = np.zeros(K)
+    lnK = max(math.log(max(K, 2)), 1e-12)
+    invK = 1.0 / K
+    w = [invK] * K
+    cum_g = [0.0] * K
     sum_sq = 0.0
-    W = np.ones((T + 1, K)) / K if return_weights else None
-    out_f = np.zeros(T)
-    out_l = np.zeros(T)
+    W = np.ones((T + 1, K), dtype=float) / K if return_weights else None
+    out_f = np.zeros(T, dtype=float)
+    out_l = np.zeros(T, dtype=float)
     ok = scorable(f_mat, y)
 
+    f_rows = f_mat.tolist()
+    y_list = y.tolist()
+    y_len = len(y_list)
+    ok_list = ok.tolist()
+    g_start_upd = start + horizon
+    _isfinite = math.isfinite
+    _isnan = math.isnan
+    _exp = math.exp
+    _sqrt = math.sqrt
+    if loss_fn not in LOSS_FUNCTIONS:
+        raise ValueError(f"Unknown loss_fn {loss_fn!r}; expected one of {LOSS_FUNCTIONS}")
+
     for g in range(start, T):
-        if g >= start + horizon and g < len(y) and ok[g]:
-            fg = f_mat[g]
-            fin = np.isfinite(fg)
-            if fin.any():
-                w_fin = np.where(fin, w, 0.0)
-                ws = float(w_fin.sum())
-                w_eff = (w_fin / ws) if ws > 1e-12 else (fin.astype(float) / fin.sum())
-                pred_retro = float(np.nansum(w_eff * fg))
-                fg_safe = np.where(fin, fg, pred_retro)
-                d_loss = float(_point_loss_deriv(pred_retro, y[g], loss_fn=loss_fn))
-                grad = d_loss * (fg_safe - pred_retro)
-                osc = float(grad.max() - grad.min())
+        if g >= g_start_upd and g < y_len and ok_list[g]:
+            fg = f_rows[g]
+            fin_cnt = 0
+            ws = 0.0
+            for k in range(K):
+                if _isfinite(fg[k]):
+                    fin_cnt += 1
+                    ws += w[k]
+            if fin_cnt > 0:
+                pred_retro = 0.0
+                if ws > 1e-12:
+                    inv_ws = 1.0 / ws
+                    for k in range(K):
+                        fk = fg[k]
+                        if _isfinite(fk):
+                            pred_retro += (w[k] * inv_ws) * fk
+                else:
+                    inv_fc = 1.0 / fin_cnt
+                    for k in range(K):
+                        fk = fg[k]
+                        if _isfinite(fk):
+                            pred_retro += inv_fc * fk
+                r = pred_retro - y_list[g]
+                if loss_fn == "squared":
+                    d_loss = 2.0 * r
+                elif loss_fn == "mae":
+                    d_loss = 1.0 if r > 0.0 else (-1.0 if r < 0.0 else 0.0)
+                elif loss_fn == "huber15":
+                    d_loss = 15.0 if r > 15.0 else (-15.0 if r < -15.0 else r)
+                elif loss_fn == "huber25":
+                    d_loss = 25.0 if r > 25.0 else (-25.0 if r < -25.0 else r)
+                elif loss_fn == "pinball20":
+                    d_loss = 0.80 if r >= 0.0 else -0.20
+                else:  # asym_hypo
+                    d_loss = (8.0 if (y_list[g] < 80.0 and r > 0.0) else 2.0) * r
+
+                g_min = math.inf
+                g_max = -math.inf
+                grads = [0.0] * K
+                for k in range(K):
+                    fk = fg[k]
+                    gk = d_loss * (fk - pred_retro) if _isfinite(fk) else 0.0
+                    grads[k] = gk
+                    if gk < g_min:
+                        g_min = gk
+                    if gk > g_max:
+                        g_max = gk
+                osc = g_max - g_min
                 sum_sq += osc * osc
-                L_eff = max(float(np.sqrt(sum_sq / lnK)), EPS)
-                cum_g = cum_g + grad
-                log_w = np.where(fin, -cum_g / L_eff, -np.inf)
-                log_w_fin = log_w[fin]
-                v = np.zeros(K)
-                v[fin] = np.exp(log_w_fin - log_w_fin.max())
-                s = float(v.sum())
-                v = (v / s) if s > 1e-12 else (fin.astype(float) / fin.sum())
-                w = (1.0 - prior_mix) * v + prior_mix / K if prior_mix > 0.0 else v
+                L_val = _sqrt(sum_sq / lnK)
+                inv_L = 1.0 / (L_val if L_val > EPS else EPS)
+
+                max_lw = -math.inf
+                log_w = [-math.inf] * K
+                for k in range(K):
+                    cum_g[k] += grads[k]
+                    if _isfinite(fg[k]):
+                        lw = -cum_g[k] * inv_L
+                        log_w[k] = lw
+                        if lw > max_lw:
+                            max_lw = lw
+
+                v = [0.0] * K
+                s = 0.0
+                for k in range(K):
+                    lw = log_w[k]
+                    if lw != -math.inf:
+                        ek = _exp(lw - max_lw)
+                        v[k] = ek
+                        s += ek
+                if s > 1e-12:
+                    inv_s = 1.0 / s
+                    v = [vk * inv_s for vk in v]
+                else:
+                    inv_fc = 1.0 / fin_cnt
+                    v = [inv_fc if _isfinite(fg[k]) else 0.0 for k in range(K)]
+                if prior_mix > 0.0:
+                    one_m = 1.0 - prior_mix
+                    pm_k = prior_mix * invK
+                    w = [one_m * vk + pm_k for vk in v]
+                else:
+                    w = v
 
         if return_weights:
             W[g + 1] = w
         t_target = g + horizon
         if t_target < T:
-            pred = float(np.nansum(w * f_mat[t_target]))
+            fr = f_rows[t_target]
+            pred = 0.0
+            for k in range(K):
+                fk = fr[k]
+                if not _isnan(fk):
+                    pred += w[k] * fk
             out_f[t_target] = pred
-            if t_target < len(y):
-                out_l[t_target] = (pred - y[t_target]) ** 2 if ok[t_target] else np.nan
+            if t_target < y_len:
+                if ok_list[t_target]:
+                    diff = pred - y_list[t_target]
+                    out_l[t_target] = diff * diff
+                else:
+                    out_l[t_target] = math.nan
 
     if return_weights:
         return out_f, out_l, W

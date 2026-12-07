@@ -82,25 +82,37 @@ def hbml_interleaved_rmse(F, y, mask, h):
 
 def participant_variants(F, y, cols, mask, h, w_cv=None):
     """Compute mechanism ablation variants for one participant forecast matrix."""
+    L_full = agg.online_losses(F, y, START, h)
+    # Reuse sliced L_full whenever every column shares identical issued/zero/NaN support (always true for Engine v2.3)
+    nz_mat = np.isfinite(F) & (F != 0)
+    shared_support = bool(np.all(nz_mat == nz_mat[:, :1]))
+
+    def _sub_rmse(idx):
+        Fs = F[:, idx]
+        Ls = L_full[:, idx] if shared_support else agg.online_losses(Fs, y, START, h)
+        _, loss = agg.run_named(PRIMARY, Fs, Ls, y, start=START, horizon=h)
+        return ev.rmse(loss, mask)
+
+    _, loss_hb = agg.run_named(PRIMARY, F, L_full, y, start=START, horizon=h)
+    _, loss_int = agg.run_interleaved_hedge(PRIMARY, F, L_full, y, start=START, horizon=h)
     res = {
-        "HBML": hbml_rmse(F, y, mask, h),
-        "HBML-interleaved": hbml_interleaved_rmse(F, y, mask, h),
+        "HBML": ev.rmse(loss_hb, mask),
+        "HBML-interleaved": ev.rmse(loss_int, mask),
         "Uniform": ev.rmse((F.mean(axis=1) - y) ** 2, mask),
     }
     if w_cv is not None:
         res["FixedConvex-CV"] = ev.rmse((F @ w_cv - y) ** 2, mask)
     for j, c in enumerate(cols):
         keep = [i for i in range(len(cols)) if i != j]
-        res[f"HBML-minus-{c}"] = hbml_rmse(F[:, keep], y, mask, h)
+        res[f"HBML-minus-{c}"] = _sub_rmse(keep)
     keep_noref = [i for i, c in enumerate(cols) if c not in ("Persistence", "RunningMean")]
-    res["HBML-no-reference"] = hbml_rmse(F[:, keep_noref], y, mask, h)
+    res["HBML-no-reference"] = _sub_rmse(keep_noref)
     no_xgb_node_idx = [i for i, c in enumerate(cols) if c not in NO_XGB_NODE_EXCLUDE]
     if len(no_xgb_node_idx) >= 2:
-        res["HBML-no-XGB-NODE"] = hbml_rmse(F[:, no_xgb_node_idx], y, mask, h)
+        res["HBML-no-XGB-NODE"] = _sub_rmse(no_xgb_node_idx)
     short_idx = [i for i, c in enumerate(cols) if c in SHORTCTX_EXPERTS]
     if len(short_idx) >= 2:
-        res["HBML-shortctx-pool"] = hbml_rmse(F[:, short_idx], y, mask, h)
-    L_full = agg.online_losses(F, y, START, h)
+        res["HBML-shortctx-pool"] = _sub_rmse(short_idx)
     for c in SHORTCTX_EXPERTS:
         if c in cols:
             res[f"Expert-{c}"] = ev.rmse(L_full[:, cols.index(c)], mask)
@@ -136,7 +148,8 @@ def boot_ci(d, n_boot, seed=11):
     if len(d) < 5:
         return np.nan, np.nan
     rng = np.random.default_rng(seed)
-    m = np.array([d[rng.integers(0, len(d), len(d))].mean() for _ in range(n_boot)])
+    idx = rng.integers(0, len(d), size=(n_boot, len(d)))
+    m = d[idx].mean(axis=1)
     return tuple(np.percentile(m, [2.5, 97.5]))
 
 
@@ -144,7 +157,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--full-only", action="store_true")
     ap.add_argument("--datasets", default="weinstock,cgmacros", help="Comma-separated dataset list.")
-    ap.add_argument("--n_boot", type=int, default=5000)
+    ap.add_argument("--n-boot", "--n_boot", dest="n_boot", type=int, default=5000)
     ap.add_argument("--folds", type=int, default=5)
     a = ap.parse_args()
     datasets = [d.strip() for d in a.datasets.split(",") if d.strip()]

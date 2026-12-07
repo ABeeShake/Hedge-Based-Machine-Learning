@@ -203,7 +203,7 @@ def boot_ci(d, stat, n_boot, seed=42):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 res = bootstrap((d,), stat, confidence_level=0.95, n_resamples=n_boot, method=method,
-                                random_state=seed, vectorized=False if stat is np.median else None)
+                                random_state=seed, vectorized=True)
             lo, hi = float(res.confidence_interval.low), float(res.confidence_interval.high)
             if np.isfinite(lo) and np.isfinite(hi):
                 return lo, hi, method
@@ -228,8 +228,13 @@ def tex_p(p):
     return f"${m}\\times10^{{{int(e)}}}$"
 
 
-def paired_stats(ex, hb, n_boot=10000):
-    """Paired statistical comparison of expert RMSE `ex` minus HBML RMSE `hb` across participants."""
+def paired_stats(ex, hb, n_boot=10000, compute_extras=True):
+    """Paired statistical comparison of expert RMSE `ex` minus HBML RMSE `hb` across participants.
+
+    Set ``compute_extras=False`` to skip median BCa, relative-5% TOST, t/Wilcoxon TOST, and
+    Shapiro/paired-t tests when callers only use the mean BCa CI, primary bootstrap TOST,
+    Wilcoxon p-value, and Hodges--Lehmann estimate (preserves identical RNG seeds/outputs).
+    """
     ex = np.asarray(ex, dtype=float)
     hb = np.asarray(hb, dtype=float)
     ok = np.isfinite(ex) & np.isfinite(hb)
@@ -237,19 +242,25 @@ def paired_stats(ex, hb, n_boot=10000):
     n = len(ex)
     d = ex - hb
     lo, hi, meth = boot_ci(d, np.mean, n_boot)
-    mlo, mhi, mmeth = boot_ci(d, np.median, n_boot)
     hl_est, hl_lo, hl_hi = hodges_lehmann_ci(d)
-    tost_w_p, tost_t_p = tost_equivalence(d, EQUIV_MARGIN_MGDL)
     tost_boot_p, tost_boot_lo, tost_boot_hi = bootstrap_tost(d, EQUIV_MARGIN_MGDL, n_boot)
-    rel = np.divide(d, ex, out=np.full_like(d, np.nan), where=np.abs(ex) > 1e-12)
-    tost_rel5_p, rel5_lo, rel5_hi = bootstrap_tost(rel, 0.05, n_boot)
+    if compute_extras:
+        mlo, mhi, mmeth = boot_ci(d, np.median, n_boot)
+        tost_w_p, tost_t_p = tost_equivalence(d, EQUIV_MARGIN_MGDL)
+        rel = np.divide(d, ex, out=np.full_like(d, np.nan), where=np.abs(ex) > 1e-12)
+        tost_rel5_p, rel5_lo, rel5_hi = bootstrap_tost(rel, 0.05, n_boot)
+    else:
+        mlo = mhi = np.nan
+        mmeth = "skipped"
+        tost_w_p = tost_t_p = tost_rel5_p = rel5_lo = rel5_hi = np.nan
+        rel = np.array([], dtype=float)
     try:
         w = wilcoxon(ex, hb, alternative="two-sided", zero_method="wilcox", method="auto")
         w_stat, w_p = float(w.statistic), float(w.pvalue)
     except Exception:
         w_stat, w_p = np.nan, np.nan
     is_const = (n < 2) or bool(np.allclose(d, d[0], rtol=1e-12, atol=1e-12))
-    if is_const:
+    if is_const or not compute_extras:
         t_stat, t_p = np.nan, np.nan
         sw_p = np.nan
     else:

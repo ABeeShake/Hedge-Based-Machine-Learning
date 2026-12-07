@@ -99,7 +99,7 @@ def evaluate_cohort(dataset: str, outputs_dir: str, out_dir: str, n_boot_stat: i
                 y = res["y"]
                 cols = res["cols"]
                 mask = res["scored_mask"]
-                l_mat = agg.online_losses(f_mat, y, START, h_steps)
+                l_mat = res["L"] if "L" in res else agg.online_losses(f_mat, y, START, h_steps)
                 loss_hb = (res["pred_primary"] - y) ** 2
                 _, loss_inter = agg.run_interleaved_hedge(ecw.PRIMARY_HBML, f_mat, l_mat, y, start=START, horizon=h_steps)
                 short_idx = [k for k, c in enumerate(cols) if c in apm.SHORTCTX_EXPERTS]

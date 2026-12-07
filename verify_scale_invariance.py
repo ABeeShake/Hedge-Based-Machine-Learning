@@ -20,8 +20,10 @@ import ExpMethods.aggregators as agg
 from ExpMethods.aggregators import run_hedge, online_losses
 
 VARIANT_SPECS = {
+    "HBML-SFH-Sqrt": dict(update="cumulative", scale="sqrt_sum_sq", gamma=0.0, alpha=0.0),
     "HBML-SFHDF": dict(update="cumulative", scale="ema", gamma=0.2, alpha=0.0),
     "HBML-FS": dict(update="recursive", scale="decay_max", gamma=0.2, alpha="fd"),
+    "FTL": dict(update="ftl", scale="running_max", gamma=0.0, alpha=0.0),
     "Cum-DecayMax": dict(update="cumulative", scale="decay_max", gamma=0.2, alpha=0.0),
     "Rec-NoShare": dict(update="recursive", scale="decay_max", gamma=0.2, alpha=0.0),
 }
