@@ -33,7 +33,8 @@ from ExpMethods import evaluation as ev  # noqa: E402
 from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 import evaluate_clinical_and_weights as ecw  # noqa: E402
 
-TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
+from ExpMethods import paths  # noqa: E402
+TABLES_DIR = paths.TABLES_DIR
 OUTPUTS_DIR = os.path.join(BASE_DIR, "Outputs")
 PRIMARY = G.primary_hbml
 START = int(G.burn_in_steps)

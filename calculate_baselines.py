@@ -34,7 +34,8 @@ from ExpMethods import evaluation as ev  # noqa: E402
 from ExpMethods.evaluation import rmse as _rmse, wilcoxon_p  # noqa: E402
 from ExpMethods.globals import GlobalValues  # noqa: E402
 
-TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
+from ExpMethods import paths  # noqa: E402
+TABLES_DIR = paths.TABLES_DIR
 OUTPUTS_DIR = os.path.join(BASE_DIR, "Outputs")
 DATASETS = ["weinstock", "cgmacros"]
 HORIZONS = [0.5, 2.0, 5.0]

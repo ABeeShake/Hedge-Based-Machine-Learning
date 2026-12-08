@@ -43,7 +43,8 @@ from fast_engine import features as ft  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION, load_grid  # noqa: E402
 
 OUT_ROOT = os.path.join(BASE, "Outputs", "secondary", "population")
-TABLES = os.path.join(BASE, "overleaf", "tables")
+from ExpMethods import paths  # noqa: E402
+TABLES = paths.TABLES_DIR
 POP = ["Pop-NHITS", "Pop-XGBoost"]
 CTX = {"6": 72, "12": 144, "24": 288, "full": -1}
 

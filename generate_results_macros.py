@@ -44,8 +44,9 @@ import sys
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
-TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
-SECTIONS_DIR = os.path.join(BASE_DIR, "overleaf", "sections")
+from ExpMethods import paths  # noqa: E402
+TABLES_DIR = paths.TABLES_DIR
+SECTIONS_DIR = paths.SECTIONS_DIR
 OUTPUT_FILE = os.path.join(SECTIONS_DIR, "generated_macros.tex")
 
 CONTEXTS = [("6", "SixHr"), ("12", "TwelveHr"), ("24", "TwentyFourHr"), ("full", "Full")]
@@ -2433,7 +2434,7 @@ def generate_macros(strict=False, quiet=False):
     # Macros used in the manuscript
     used = set()
     tex_files = [os.path.join(SECTIONS_DIR, f) for f in ("introduction.tex", "results.tex", "discussion.tex", "methods.tex", "supplement.tex")]
-    tex_files.append(os.path.join(BASE_DIR, "overleaf", "main.tex"))
+    tex_files.append(paths.MAIN_TEX)
     pat = re.compile(r"\\((?:" + "|".join(MACRO_PREFIXES) + r")[A-Za-z]*)")
     for p in tex_files:
         if os.path.exists(p):
@@ -2478,7 +2479,7 @@ def generate_macros(strict=False, quiet=False):
     if "rmse_pivot_mean.csv" in mt:
         ref_t = mt["rmse_pivot_mean.csv"]
         for ds_fig in ("weinstock", "cgmacros"):
-            fig_p = os.path.join(BASE_DIR, "overleaf", "images", "regimes", f"fig3_stacked_freq_{ds_fig}_hhalf_cfull.pdf")
+            fig_p = os.path.join(paths.IMAGES_DIR, "regimes", f"fig3_stacked_freq_{ds_fig}_hhalf_cfull.pdf")
             if os.path.exists(fig_p) and (ref_t - os.path.getmtime(fig_p) > 6 * 3600):
                 warnings_.append(f"stale regime figure (>6 h older than rmse_pivot_mean.csv): {os.path.relpath(fig_p, BASE_DIR)}")
     if not quiet:

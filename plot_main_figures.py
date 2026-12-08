@@ -23,8 +23,9 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-TABLES = os.path.join(BASE, "overleaf", "tables")
-OUT = os.path.join(BASE, "overleaf", "images", "main")
+from ExpMethods import paths  # noqa: E402
+TABLES = paths.TABLES_DIR
+OUT = os.path.join(paths.IMAGES_DIR, "main")
 
 INK, INK2, MUTED, GRID = "#0b0b0b", "#52514e", "#8a8984", "#e4e3df"
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"      # categorical slots 1-3 (validated all-pairs)

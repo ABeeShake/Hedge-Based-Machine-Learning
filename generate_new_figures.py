@@ -19,7 +19,8 @@ import subprocess
 import tempfile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-OUT_DIR = os.path.join(BASE_DIR, "overleaf", "images", "main")
+from ExpMethods import paths  # noqa: E402
+OUT_DIR = os.path.join(paths.IMAGES_DIR, "main")
 
 
 def read_csv(rel_path):

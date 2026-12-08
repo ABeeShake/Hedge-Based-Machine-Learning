@@ -88,7 +88,8 @@ def main():
             ("", "All-Expert Forecasting", fmt(fc_tot, np.sqrt(fc_var))),
             ("", "All-Expert Training", fmt(fit_tot, np.sqrt(fit_var))),
             ("", "End-to-End Step (w/ Train)", fmt(fc_tot + fit_tot + hm, np.sqrt(fc_var + fit_var + hs ** 2)))]
-    path = os.path.join(BASE, "overleaf", "tables", "timings_summary.csv")
+    from ExpMethods import paths  # noqa: E402
+    path = os.path.join(paths.TABLES_DIR, "timings_summary.csv")
     pd.DataFrame(out, columns=["Model", "Category", "Time (s)"]).to_csv(path, index=False)
     print(f"Wrote {path} from {len(df)} expert-participant records.")
 

@@ -24,7 +24,8 @@ from ExpMethods.globals import GlobalValues as G
 from ExpMethods.timegrid import Grid, read_raw, snap
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-TABLES = os.path.join(BASE, "overleaf", "tables")
+from ExpMethods import paths  # noqa: E402
+TABLES = paths.TABLES_DIR
 HORIZONS = {"half": 6, "2": 24, "5": 60}
 SEG_LOCAL = [72, 120, 144, 288]      # N-HITS input sizes: 6 h, 10 h (full history), 12 h, 24 h
 

@@ -39,7 +39,8 @@ import pandas as pd
 from scipy.stats import bootstrap, norm, shapiro, ttest_1samp, ttest_rel, wilcoxon
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
+from ExpMethods import paths  # noqa: E402
+TABLES_DIR = paths.TABLES_DIR
 
 DATASETS = ["weinstock", "cgmacros"]
 HORIZONS = [0.5, 2.0, 5.0]

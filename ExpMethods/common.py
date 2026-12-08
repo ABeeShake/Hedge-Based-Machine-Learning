@@ -13,15 +13,10 @@ import pandas as pd
 
 from ExpMethods.globals import GlobalValues as G
 
-# ----------------------------------------------------------------------------- paths
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUTPUTS_DIR = os.path.join(ROOT, "Outputs")
-EXT_RESULTS_DIR = os.path.join(ROOT, "external_results")
-POST_REVIEW_DIR = os.path.join(EXT_RESULTS_DIR, "post_review")
-OVERLEAF_DIR = os.path.join(ROOT, "overleaf")
-TABLES_DIR = os.path.join(OVERLEAF_DIR, "tables")
-SECTIONS_DIR = os.path.join(OVERLEAF_DIR, "sections")
-IMAGES_DIR = os.path.join(OVERLEAF_DIR, "images")
+# ----------------------------------------------------------------------------- paths (see ExpMethods/paths.py)
+from ExpMethods.paths import (  # noqa: E402,F401
+    EXT_RESULTS_DIR, IMAGES_DIR, OUTPUTS_DIR, OVERLEAF_DIR, POST_REVIEW_DIR, ROOT, SECTIONS_DIR, TABLES_DIR,
+)
 
 # ----------------------------------------------------------------------------- protocol constants
 EXPERTS = list(G.experts)

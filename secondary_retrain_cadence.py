@@ -31,7 +31,8 @@ from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION  # noqa: E402
 
 OUT_ROOT = os.path.join(BASE, "Outputs", "secondary", "cadence")
-TABLES = os.path.join(BASE, "overleaf", "tables")
+from ExpMethods import paths  # noqa: E402
+TABLES = paths.TABLES_DIR
 CTX = {"6": 72, "12": 144, "24": 288, "full": -1}
 
 
