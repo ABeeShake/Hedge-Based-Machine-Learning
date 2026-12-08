@@ -46,7 +46,7 @@ HORIZONS = [0.5, 2.0, 5.0]
 CONTEXTS = ["6", "12", "24", "full"]
 import sys as _sys
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ExpMethods.globals import GlobalValues  # noqa: E402
+from ExpMethods.globals import GlobalValues, Seeds  # noqa: E402
 EXPERTS = list(GlobalValues.experts)
 EQUIV_MARGIN_MGDL = float(getattr(GlobalValues, "equiv_margin_mgdl", 1.0))
 HORIZON_MAP = {0.5: "0p5", 2.0: "2", 5.0: "5"}
@@ -80,7 +80,7 @@ def hodges_lehmann_ci(d, alpha=ALPHA):
     return est, float(walsh[lo_idx]), float(walsh[hi_idx])
 
 
-def bootstrap_tost(x, margin, n_boot=10000, seed=42):
+def bootstrap_tost(x, margin, n_boot=10000, seed=Seeds.BOOTSTRAP):
     """Participant-level bootstrap TOST for the mean of x within [-margin, +margin].
 
     Returns (p, lo90, hi90): p = max(P*(mean <= -margin), P*(mean >= +margin)) with the (k+1)/(B+1)
@@ -193,7 +193,7 @@ def bh_adjust(p):
     return q
 
 
-def boot_ci(d, stat, n_boot, seed=42):
+def boot_ci(d, stat, n_boot, seed=Seeds.BOOTSTRAP):
     """BCa bootstrap CI; falls back to the percentile method if BCa is degenerate."""
     d = d[~np.isnan(d)]
     if len(d) < 5 or np.allclose(d, d[0]):
@@ -344,6 +344,10 @@ def run_paired_analysis(n_boot=10000):
     df_best["direction_raw"] = df_best.apply(lambda r: direction(r, "wilcoxon_p"), axis=1)
     df_best["direction_bh"] = df_best.apply(lambda r: direction(r, "wilcoxon_p_bh_best_family"), axis=1)
 
+    # Identifier columns first, as in the locked statistical_tests_*.csv files.
+    lead = ["dataset", "horizon", "context", "n_participants", "expert", "is_best_expert", "hbml_lowest_mean"]
+    df_best = df_best[lead + [c for c in df_best.columns if c not in lead]]
+    df_all = df_all[lead + [c for c in df_all.columns if c not in lead]]
     df_best.to_csv(os.path.join(TABLES_DIR, "statistical_tests_best_expert.csv"), index=False)
     df_all.to_csv(os.path.join(TABLES_DIR, "statistical_tests_all_experts.csv"), index=False)
 

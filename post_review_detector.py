@@ -73,6 +73,7 @@ import numpy as np
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
+from ExpMethods.globals import Seeds  # noqa: E402
 
 H = 6                       # 30-min horizon, slots
 REFRACTORY = 6              # 30 min
@@ -84,7 +85,7 @@ EXTERNAL = ["hall", "dubosson", "azt1d", "ohiot1dm", "brist1d"]
 DESCRIPTIVE = ["cgmacros"]
 DETECTORS = ["HBML", "DevRef", "Persistence"]
 N_BOOT = 2000
-BOOT_SEED = 7
+BOOT_SEED = Seeds.HYPO_BOOT
 EXPERTS = ["ARIMA", "ETS", "NHITS", "NODE", "XGBoost", "Persistence", "RunningMean"]
 
 

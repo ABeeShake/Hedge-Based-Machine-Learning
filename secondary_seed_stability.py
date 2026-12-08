@@ -26,7 +26,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
-from ExpMethods.globals import GlobalValues as G  # noqa: E402
+from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION  # noqa: E402
 
 OUT_ROOT = os.path.join(BASE, "Outputs", "secondary", "seeds")
@@ -49,7 +49,7 @@ def cond_dir(seed_val, ds, hk, ctx):
 def stage_simulate(a):
     from fast_engine import run_cohort
     for ds in a.datasets:
-        files = subset(ds, a.n_participants, seed=0)
+        files = subset(ds, a.n_participants, seed=Seeds.SECONDARY_SUBSET)
         for hk in a.horizons:
             for s in a.seeds:
                 d = cond_dir(s, ds, hk, a.context)
@@ -135,7 +135,7 @@ def main():
     ap.add_argument("--dataset", choices=["weinstock", "cgmacros", "all"], default="all")
     ap.add_argument("--horizons", nargs="+", default=["half", "5"], choices=["half", "2", "5"])
     ap.add_argument("--context", default="full", choices=list(CTX))
-    ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
+    ap.add_argument("--seeds", nargs="+", type=int, default=list(Seeds.SECONDARY_SEEDS))
     ap.add_argument("--n_participants", type=int, default=20)
     ap.add_argument("--n_workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 4)))
     a = ap.parse_args()

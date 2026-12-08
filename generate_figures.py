@@ -14,7 +14,7 @@ sys.path.append(os.path.abspath('.'))
 
 import ExpMethods.utils as util
 import ExpMethods.visualizations as viz
-from ExpMethods.globals import GlobalValues
+from ExpMethods.globals import GlobalValues, Seeds
 utils = util
 
 # ---- Shared Plot Formatting Helpers ----
@@ -478,7 +478,7 @@ if __name__ == "__main__":
             q25_val    = m_data.quantile(0.25)
             q75_val    = m_data.quantile(0.75)
 
-            rng = np.random.default_rng(seed=42)
+            rng = np.random.default_rng(seed=Seeds.PLOT_JITTER)
             jitter = rng.uniform(-0.18, 0.18, size=len(m_data))
             ax.scatter(
                 m_idx + jitter, m_data.values,

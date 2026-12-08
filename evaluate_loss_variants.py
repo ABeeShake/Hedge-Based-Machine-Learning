@@ -26,7 +26,7 @@ sys.path.insert(0, BASE_DIR)
 
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
-from ExpMethods.globals import GlobalValues as G  # noqa: E402
+from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 import calculate_statistics as cstat  # noqa: E402
 import evaluate_clinical_and_weights as ecw  # noqa: E402
 import analyze_pool_mechanism as apm  # noqa: E402
@@ -164,10 +164,10 @@ def run_loss_variants(datasets, outputs_root, out_dir, n_boot=2000, full_only=Fa
                     av = np.asarray(rmses[v], dtype=float)
                     am = np.asarray(maes[v], dtype=float)
                     d_se = av - arr_se
-                    lo_se, hi_se = apm.boot_ci(d_se, n_boot=n_boot, seed=11)
+                    lo_se, hi_se = apm.boot_ci(d_se, n_boot=n_boot, seed=Seeds.POOL_MECH_BOOT)
                     st_best = cstat.paired_stats(av, arr_best, n_boot=n_boot)
                     d_uni = av - arr_uni
-                    lo_uni, hi_uni = apm.boot_ci(d_uni, n_boot=n_boot, seed=13)
+                    lo_uni, hi_uni = apm.boot_ci(d_uni, n_boot=n_boot, seed=Seeds.LOSS_UNIFORM_BOOT)
                     summary_rows.append({
                         "dataset": ds,
                         "horizon": h_disp,
@@ -250,7 +250,7 @@ def run_loss_variants(datasets, outputs_root, out_dir, n_boot=2000, full_only=Fa
                             far_targets=(0.45, 0.55, 0.65, 0.75, 0.85, 1.0),
                             warning_minutes=ecw.WARNING_MINUTES,
                             n_boot=min(n_boot, 2000),
-                            seed=7,
+                            seed=Seeds.HYPO_BOOT,
                             reference="Persistence",
                         )
                         for r in mfar:

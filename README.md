@@ -49,21 +49,28 @@ HedgeProject/
 ├── analysis_plans/                  # Replication plan, post-review plan (with Section 12 deviations), OSF manifest
 ├── external_results/                # Locked external validation, replication, and post-review CSVs + run records
 ├── slurm/                           # SLURM batch scripts for HPC execution
-├── reproduce.sh                     # End-to-end macro/table/post-review rebuild & verification script
-└── requirements.txt                 # Pinned Python 3.12 dependencies (Engine v2.3)
+├── Makefile                         # One target per figure/table, `make check` baseline test, `make paper`, `make all`
+├── baseline/                        # Frozen manuscript macros and table fingerprints for `make check`
+├── tools/baseline_check.py          # Baseline comparison used by `make check`
+├── reproduce.sh                     # Wrapper around the Makefile
+├── requirements.txt                 # Direct dependencies, exact pins (Python 3.12)
+└── requirements.lock                # Fully resolved dependency lock
 ```
 
 ---
 
 ## Environment Setup
 
+Python 3.12 (the paper used 3.12.12; see `.python-version`). Every dependency is pinned:
+`requirements.txt` lists the direct dependencies with exact versions, and `requirements.lock` is the fully
+resolved set for x86_64 Linux.
+
 ```bash
-python3 -m venv hedge-env
-source hedge-env/bin/activate
-pip install -r requirements.txt
+make env                       # python3.12 -m venv hedge-env && pip install -r requirements.lock
+# or: uv venv -p 3.12 hedge-env && uv pip install -p hedge-env/bin/python -r requirements.lock
 ```
 
-Engine v2.3 simulations ran in deterministic CPU mode (`FAST_ENGINE_DEVICE=cpu`) with Python 3.12.12, NumPy 2.5.4, SciPy 1.18.1, Pandas 2.3.3, PyTorch 2.14.1, XGBoost 3.4.1, StatsForecast 2.1.1, NeuralForecast 3.3.0, and TorchDyn 1.0.6.
+Engine v2.3 simulations ran in deterministic CPU mode (`FAST_ENGINE_DEVICE=cpu`, one thread per process) with Python 3.12.12, NumPy 2.5.4, SciPy 1.18.1, Pandas 2.3.3, PyTorch 2.14.1, XGBoost 3.4.1, StatsForecast 2.1.1, NeuralForecast 3.3.0, and TorchDyn 1.0.6 (`overleaf/tables/runtime_env.csv`). The Makefile sets the same environment variables. Every random seed (engine and bootstraps) is defined once, in `ExpMethods/globals.py` (`Seeds`).
 
 ---
 
@@ -94,17 +101,24 @@ The primary aggregator `HBML-SFH-Sqrt` (`ExpMethods/aggregators.py`) uses scale-
 
 ## Reproducing Results
 
-```bash
-# Run synthetic unit tests (no clinical data required)
-python3 tests/test_post_review_synthetic.py
+All steps run through the `Makefile`; `make help` lists one target per manuscript figure (`fig-*`) and table
+(`tab-*`), named after the manuscript's `\label`s.
 
-# Rebuild post-review tables/macros from locked CSVs and verify all manuscript macros
-python3 generate_post_review_outputs.py
-python3 check_macros.py
+| Command | Needs | Rebuilds | Time |
+| :--- | :--- | :--- | :--- |
+| `make test` | nothing | engine and post-review unit tests (synthetic data) | ~30 s |
+| `make check` | locked CSVs in this repo, `overleaf/`, cohort `*_manifest.csv` files | re-runs the CSV-only analyses and all macros/tables in a scratch copy and compares them with `baseline/manuscript_baseline.json` | ~1.5 min |
+| `make manuscript` | locked CSVs | `generated_macros.tex`, `post_review_macros.tex`, LaTeX tables, then `check_macros.py` | seconds |
+| `make paper` | engine forecasts in `Outputs/` | every analysis, table, figure and macro | hours |
+| `make all` | raw cohort data | data preparation, Engine v2.3 simulation (about 1,000–2,000 CPU-hours; use `slurm/` on a cluster), then `make paper` | days |
 
-# Or run the full post-processing/table/macro rebuild script (after simulations in Outputs/)
-bash reproduce.sh --skip-sim
-```
+**Baseline check.** `make check` is the reproducibility guarantee for refactoring: every macro the manuscript
+uses (these are the rounded numbers printed in the paper) must keep exactly its baseline value, every LaTeX
+table must be identical, and every regenerated CSV must match within a relative 1e-9. It never modifies the
+working tree. After a deliberate change to a result, refresh the baseline with `make baseline-update` and
+commit `baseline/manuscript_baseline.json` together with the manuscript change.
+
+`bash reproduce.sh [--tables-only | --skip-sim]` is kept as a wrapper around these targets.
 
 For HPC runs of the full Engine v2.3 cohort simulations and post-review analyses, see the SLURM scripts in `slurm/` (adjust `--partition` for your cluster).
 

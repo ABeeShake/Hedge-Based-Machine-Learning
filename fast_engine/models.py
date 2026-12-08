@@ -24,6 +24,8 @@ from typing import Optional
 
 import numpy as np
 
+from ExpMethods.globals import Seeds
+
 from . import features as ft
 
 
@@ -43,7 +45,7 @@ class BaseExpert:
     name = "base"
     needs_fit = True
 
-    def __init__(self, horizon, context_len=None, retrain_interval=288, seed=0, expert_loss="mse"):
+    def __init__(self, horizon, context_len=None, retrain_interval=288, seed=Seeds.ENGINE, expert_loss="mse"):
         if expert_loss not in EXPERT_LOSSES:
             raise ValueError(f"expert_loss must be one of {EXPERT_LOSSES}, got {expert_loss!r}")
         self.horizon = int(horizon)
@@ -541,7 +543,7 @@ EXPERT_CLASSES = {
 }
 
 
-def build_experts(names, horizon, context_len, retrain_interval, seed=0, expert_loss="mse"):
+def build_experts(names, horizon, context_len, retrain_interval, seed=Seeds.ENGINE, expert_loss="mse"):
     return {n: EXPERT_CLASSES[n](horizon=horizon, context_len=context_len,
                                  retrain_interval=retrain_interval, seed=seed,
                                  expert_loss=expert_loss) for n in names}
