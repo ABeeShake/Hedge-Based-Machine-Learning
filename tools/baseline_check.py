@@ -205,6 +205,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--overleaf", default=os.path.join(ROOT, "overleaf"), help="manuscript repository")
     ap.add_argument("--update", action="store_true", help="freeze the current manuscript as the baseline")
+    ap.add_argument("--manifests-dir", default=os.environ.get("HBML_MANIFEST_DIR"),
+                    help="folder holding <cohort>_manifest.csv for hall, dubosson, azt1d, ohiot1dm, brist1d and "
+                         "brist1d_15min (flat, or in <cohort>/ subfolders). Default: $HBML_MANIFEST_DIR, then "
+                         "<repo>/<cohort>/ and ~/Documents/HedgeProject_Archive/manifests")
     ap.add_argument("--quick", action="store_true", help="skip post_review_coverage.py")
     ap.add_argument("--keep", action="store_true", help="keep the scratch directory")
     a = ap.parse_args()
@@ -238,11 +242,23 @@ def main():
     with open(BASELINE, encoding="utf-8") as fh:
         base = json.load(fh)
 
-    missing = [d for d in COHORT_MANIFESTS if not os.path.exists(os.path.join(ROOT, d, f"{d}_manifest.csv"))]
+    search = [a.manifests_dir] if a.manifests_dir else []
+    search += [None, os.path.expanduser("~/Documents/HedgeProject_Archive/manifests")]
+    found, missing = {}, []
+    for d in COHORT_MANIFESTS:
+        name = f"{d}_manifest.csv"
+        cands = []
+        for root_dir in search:
+            cands += [os.path.join(ROOT, d, name)] if root_dir is None else [os.path.join(root_dir, name), os.path.join(root_dir, d, name)]
+        hit = next((c for c in cands if os.path.exists(c)), None)
+        if hit:
+            found[d] = hit
+        else:
+            missing.append(f"{d}/{name}")
     if missing:
-        print("Missing cohort manifests (needed for sample-size and span macros): "
-              + ", ".join(f"{d}/{d}_manifest.csv" for d in missing))
-        print("Run the data-preparation step for these cohorts, or copy the manifests in.")
+        print("Missing cohort manifests (needed for sample-size and span macros): " + ", ".join(missing))
+        print("Put them in a folder and pass --manifests-dir (or set HBML_MANIFEST_DIR), "
+              "e.g. ~/Documents/HedgeProject_Archive/manifests.")
         return 2
 
     tmp = tempfile.mkdtemp(prefix="hbml_baseline_")
@@ -253,7 +269,7 @@ def main():
         copy_tree(ovl, os.path.join(work, "overleaf"))
         for d in COHORT_MANIFESTS:
             os.makedirs(os.path.join(work, d), exist_ok=True)
-            shutil.copy2(os.path.join(ROOT, d, f"{d}_manifest.csv"), os.path.join(work, d))
+            shutil.copy2(found[d], os.path.join(work, d, f"{d}_manifest.csv"))
         pristine = os.path.join(tmp, "pristine")
         copy_tree(work, pristine)
         before = snapshot_csvs(work)

@@ -107,7 +107,7 @@ All steps run through the `Makefile`; `make help` lists one target per manuscrip
 | Command | Needs | Rebuilds | Time |
 | :--- | :--- | :--- | :--- |
 | `make test` | nothing | engine and post-review unit tests (synthetic data) | ~30 s |
-| `make check` | locked CSVs in this repo, `overleaf/`, cohort `*_manifest.csv` files | re-runs the CSV-only analyses and all macros/tables in a scratch copy and compares them with `baseline/manuscript_baseline.json` | ~1.5 min |
+| `make check` | locked CSVs in this repo, `overleaf/`, cohort `*_manifest.csv` files (kept out of git; pass `--manifests-dir` or set `HBML_MANIFEST_DIR`, default `~/Documents/HedgeProject_Archive/manifests`) | re-runs the CSV-only analyses and all macros/tables in a scratch copy and compares them with `baseline/manuscript_baseline.json` | ~1.5 min |
 | `make manuscript` | locked CSVs | `generated_macros.tex`, `post_review_macros.tex`, LaTeX tables, then `check_macros.py` | seconds |
 | `make paper` | engine forecasts in `Outputs/` | every analysis, table, figure and macro | hours |
 | `make all` | raw cohort data | data preparation, Engine v2.3 simulation (about 1,000–2,000 CPU-hours; use `slurm/` on a cluster), then `make paper` | days |
