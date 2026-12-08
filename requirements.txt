@@ -3,8 +3,7 @@
 # Fully resolved transitive pins: requirements.lock (regenerate with `make lock`).
 #
 # Versions marked [paper] are the ones recorded on the simulation VM in overleaf/tables/runtime_env.csv.
-# Versions marked [resolved] were not recorded on the VM; they are the newest release compatible with
-# the [paper] pins as of 2026-12-08. Replace them with the VM's `pip freeze` values when available.
+# Versions marked [VM freeze] were taken from the VM `pip freeze` supplied on 2026-12-08.
 #
 # GPU note: torch was installed as 2.14.1+cu130 on the VM, but the locked Engine v2.3 simulations ran
 # in deterministic CPU mode (FAST_ENGINE_DEVICE=cpu), so the CPU build gives the same results.
@@ -13,13 +12,13 @@
 numpy==2.5.4               # [paper]
 pandas==2.3.3              # [paper]
 scipy==1.18.1              # [paper]
-scikit-learn==1.9.1        # [resolved]
-pyarrow==26.0.1            # [resolved]
+scikit-learn==1.9.1        # [VM freeze]
+pyarrow==26.0.0            # [paper VM]
 
 # ── Deep learning ─────────────────────────────────────────────────────────────
 torch==2.14.1              # [paper]
-lightning==2.6.6           # [resolved] PyTorch Lightning training loop (N-HITS via neuralforecast)
-torchdiffeq==0.2.5         # [resolved] ODE solver backend for Neural ODE
+lightning==2.6.6           # [VM freeze] PyTorch Lightning training loop (N-HITS via neuralforecast)
+torchdiffeq==0.2.5         # [VM freeze] ODE solver backend for Neural ODE
 torchdyn==1.0.6            # [paper]
 
 # ── Forecasting libraries ─────────────────────────────────────────────────────
@@ -28,8 +27,7 @@ neuralforecast==3.3.0      # [paper] N-HITS
 xgboost==3.4.1             # [paper]
 
 # ── Plotting ──────────────────────────────────────────────────────────────────
-matplotlib==3.11.2         # [resolved]
-seaborn==0.13.2            # [resolved]
+matplotlib==3.11.2         # [VM freeze]
 
 # ── Data preparation ──────────────────────────────────────────────────────────
-pyzipper==0.3.6            # [resolved] password-protected OhioT1DM zip (prepare_ohiot1dm.py, post_review_provenance.py)
+pyzipper==0.3.6            # not in the VM freeze (only needed for the OhioT1DM provenance check); newest release
