@@ -1,28 +1,13 @@
-"""ExpMethods/simulate.py — Core HBML simulation and aggregation logic.
+"""ExpMethods/simulate.py -- legacy HBML aggregation routines used by ``process_results.py``.
 
-This module contains the functions and classes that implement the full
-online forecasting pipeline, including:
-
-* ``get_online_forecasts``  — runs the per-patient sequential simulation,
-  calling each expert at every time step and persisting forecasts to disk.
-* ``get_online_losses``     — computes squared-error losses for all experts
-  from a completed forecast run.
-* ``weighted_forecast``     — implements the static-eta Hedge algorithm with
-  Fixed-Share mixing to produce the HBML ensemble forecast.
-* ``weighted_forecast_adaptive_eta`` — variant with an adaptive learning rate
-  (AdaHedge); this is the algorithm reported in the paper.
-* ``get_regrets``           — computes cumulative adaptive regret against the
-  best individual expert at each step.
-* ``MixingMethods``         — Fixed-Share and related mixing strategies.
-* ``AlphaMethods``          — Schedules for the mixing rate α_t.
-* ``EtaMethods``            — Learning rate schedules, including the
-  AdaHedge (max-loss-based) schedule used by HBML.
-
-The functions in this module are called by ``run_simulation.py`` (online
-forecasting) and ``process_results.py`` (post-hoc HBML aggregation).
+Provides the post-hoc aggregation entry points that ``process_results.py`` calls
+(``get_online_losses``, ``get_weighted_forecasts``, ``get_weighted_forecasts_adaptive``,
+``get_weighted_forecasts_advanced``, ``get_regrets``), the mixing / sharing / learning-rate helper
+classes (``MixingMethods``, ``AlphaMethods``, ``EtaMethods``) and ``DefaultSimulationParams``.
+The aggregators reported in the paper are also implemented, in vectorised form, in
+``ExpMethods/aggregators.py``; ``tests/test_engine.py`` checks the two against each other.
+The forecasting engine itself lives in ``fast_engine/``.
 """
-import os
-
 import numpy as np
 
 import ExpMethods.utils as utils
@@ -58,27 +43,6 @@ def get_online_losses(forecasts, targets, **kwargs):
     return losses
     
 
-def losses_from_file(settings_path):
-    
-    settings = utils.load_sim_settings(settings_path)
-    
-    output_dir = settings.get("output_dir")
-    input_dir = settings.get("input_dir")
-    id_num = settings.get("id_num")
-    end = settings.get("end")
-    horizon = settings.get("horizon")
-    
-    forecast_path = os.path.join(output_dir, "forecasts",f"{id_num}_forecasts.csv")
-    targets_path = os.path.join(input_dir, f"CGMacros-{id_num}-clean.csv")
-    
-    forecasts = utils.load_results_from_csv(forecast_path)
-    targets = utils.load_targets_from_csv(targets_path)[:end+horizon]
-    
-    losses = get_online_losses(forecasts, targets, **settings)
-
-    utils.save_data(losses, path = os.path.join(output_dir, "losses",f"{id_num}_losses.csv"))
-    
-    return losses
 
 
 def weighted_forecast(forecasts, losses,**kwargs):
@@ -115,10 +79,10 @@ def weighted_forecast(forecasts, losses,**kwargs):
         targets_arr = utils.to_np(targets_arr).ravel()
     
     if from_file:
-        if isinstance(forecasts, str) and isinstance(losses, str) and isinstance(targets, str):
+        if isinstance(forecasts, str) and isinstance(losses, str) and isinstance(kwargs.get("targets"), str):
             forecasts = utils.load_results_from_csv(forecasts)
             losses = utils.load_results_from_csv(losses)
-            targets = utils.load_targets_from_csv(targets)
+            kwargs["targets"] = utils.load_targets_from_csv(kwargs["targets"])
         else:
             raise ValueError("please provide forecasts,losses, and targets paths for from_file mode")
     
@@ -224,6 +188,7 @@ def weighted_forecast(forecasts, losses,**kwargs):
                 exp_losses[t_target] = l_mat[t_target][jt]
         
     if plot_weights:
+        import ExpMethods.visualizations as viz
 
         viz.plot_weights(WT, show = True, save = False, names = list(forecasts.keys()))
     
@@ -595,6 +560,8 @@ def weighted_forecast_adaptive_eta(forecasts, losses, **kwargs):
                 exp_losses[t_target] = l_mat[t_target][jt]
 
     if plot_weights:
+        import ExpMethods.visualizations as viz
+
         viz.plot_weights(WT, show=True, save=False, names=list(forecasts.keys()))
 
     if save_weights:
@@ -675,24 +642,6 @@ def get_regrets(exp_losses, losses,**kwargs):
     return regrets
 
 
-def regrets_from_file(settings_path):
-    
-    settings = utils.load_sim_settings(settings_path)
-    
-    output_dir = settings.get("output_dir")
-    id_num = settings.get("id_num")
-    
-    forecast_path = os.path.join(output_dir, "forecasts",f"{id_num}_expforecasts.csv")
-    losses_path = os.path.join(output_dir, "losses",f"{id_num}_explosses.csv")
-    
-    exp_forecasts = utils.load_results_from_csv(forecast_path)
-    exp_losses = utils.load_results_from_csv(losses_path)
-    
-    regrets = get_regrets(forecasts, losses)
-    
-    utils.save_data(regrets, path = os.path.join(output_dir, "regrets",f"{id_num}_regrets.csv"))
-    
-    return regrets
 
 
 
