@@ -362,7 +362,6 @@ def test_ohiot1dm_preparation_and_registry():
 
 
 def test_glucobench_preparation():
-    import io
     import tempfile
     import zipfile
     import prepare_glucobench as pgb

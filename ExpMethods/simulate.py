@@ -24,7 +24,6 @@ forecasting) and ``process_results.py`` (post-hoc HBML aggregation).
 import os
 
 import numpy as np
-import pandas as pd
 
 import ExpMethods.utils as utils
 from ExpMethods.globals import GlobalValues

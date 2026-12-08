@@ -120,6 +120,8 @@ commit `baseline/manuscript_baseline.json` together with the manuscript change.
 
 `bash reproduce.sh [--tables-only | --skip-sim]` is kept as a wrapper around these targets.
 
+`make lint` runs `ruff` (config in `pyproject.toml`; `pip install -r requirements-dev.txt`).
+
 All file locations are defined in `ExpMethods/paths.py`. If the manuscript repository is not checked out at `./overleaf`, set `HBML_OVERLEAF_DIR` to its location (for example `HBML_OVERLEAF_DIR=~/papers/hbml make check`).
 
 For HPC runs of the full Engine v2.3 cohort simulations and post-review analyses, see the SLURM scripts in `slurm/` (adjust `--partition` for your cluster).

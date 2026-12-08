@@ -144,6 +144,7 @@ class Grid:
     # ------------------------------------------------------------------ constructors
     @classmethod
     def from_csv(cls, csv_path, max_gap_min=30.0, step_min=STEP_MIN):
+        """Read a participant CSV (``id,Timestamp,Dexcom.GL``) and put it on the regular ``step_min`` grid."""
         ts, g = read_raw(csv_path)
         slot, gs, nd, keep = snap(ts, g, step_min, return_keep=True)
         grid = cls(slot, gs, ts[0], max_gap_min, step_min, nd)
@@ -179,6 +180,7 @@ class Grid:
 
     @property
     def filled(self):
+        """Slots bridged by linear interpolation (valid for model inputs, never a scoring target)."""
         return self.valid & ~self.observed
 
     def segment_bounds(self):
@@ -204,6 +206,7 @@ class Grid:
         return t[ok]
 
     def summary(self):
+        """Counts of slots, observed readings, filled slots, long-gap slots, segments and snapped duplicates."""
         b = self.segment_bounds()
         return dict(n_slots=len(self), n_observed=int(self.observed.sum()),
                     n_filled=int(self.filled.sum()), n_long_gap=int((~self.valid).sum()),

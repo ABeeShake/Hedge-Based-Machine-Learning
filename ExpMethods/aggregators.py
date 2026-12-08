@@ -455,6 +455,9 @@ SPECS = {
 
 
 def run_named(name, f_mat, l_mat, targets=None, **kwargs):
+    """Run the aggregator registered as ``name`` in SPECS; ``start`` and ``horizon`` are required keywords.
+
+    ``gamma``, ``alpha``, ``update`` and ``scale`` override the registered spec; see ``run_hedge`` for the return value."""
     spec = dict(SPECS[name])
     spec.update({k: v for k, v in kwargs.items() if k in ("gamma", "alpha", "update", "scale")})
     return run_hedge(f_mat, l_mat, targets, start=kwargs["start"], horizon=kwargs["horizon"],

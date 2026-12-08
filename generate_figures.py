@@ -3,11 +3,8 @@ import re
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.patches as patches
 from glob import glob
-from linecache import getline
 from itertools import product
-from scipy.stats import wilcoxon, bootstrap
 
 import sys
 sys.path.append(os.path.abspath('.'))

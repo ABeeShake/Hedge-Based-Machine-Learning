@@ -154,7 +154,6 @@ def stage_train(a):
 
 
 def stage_evaluate(a):
-    import json
     ret_path = os.path.join(TABLES, "rmse_participant.csv")
     retained = {}
     if os.path.exists(ret_path):

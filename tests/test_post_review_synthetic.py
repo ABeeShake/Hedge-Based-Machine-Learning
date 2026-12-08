@@ -259,7 +259,6 @@ def test_range_mask():
 
 # ----------------------------------------------------------------------------- Section 10.1-10.2
 def test_provenance_matching():
-    import io as _io
     import zipfile as _zf
     import post_review_provenance as pv
     NS = pv.NS

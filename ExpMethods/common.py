@@ -298,13 +298,15 @@ class MacroRegistry:
         self._header = header_comment
         self._items = {}
 
-    def add(self, name, value):
+    def add(self, name: str, value) -> None:
+        """Define macro ``\\<name>`` with the string form of ``value`` (a later add of the same name replaces it)."""
         self._items[name] = str(value)
 
     def __len__(self):
         return len(self._items)
 
-    def write(self, path):
+    def write(self, path: str) -> None:
+        """Write every macro as ``\\newcommand`` lines under the header comment."""
         with open(path, "w") as f:
             f.write(f"{self._header}\n")
             for k, v in self._items.items():

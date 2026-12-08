@@ -25,6 +25,7 @@ Usage
 --quick skips post_review_coverage.py (about a minute). Exit status 0 = identical, 1 = differences found,
 2 = could not run (missing inputs).
 """
+
 import argparse
 import csv
 import datetime
@@ -122,7 +123,10 @@ def snapshot(ovl):
 # ───────────────────────── running in a scratch copy ─────────────────────────
 def git_files(repo):
     try:
-        out = subprocess.check_output(["git", "-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            ["git", "-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            stderr=subprocess.DEVNULL,
+        )
         return [f for f in out.decode().split("\0") if f]
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
@@ -204,13 +208,19 @@ def run_steps(work, steps, label):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--overleaf", default=os.environ.get("HBML_OVERLEAF_DIR") or os.path.join(ROOT, "overleaf"),
-                    help="manuscript repository (default: $HBML_OVERLEAF_DIR, then ./overleaf)")
+    ap.add_argument(
+        "--overleaf",
+        default=os.environ.get("HBML_OVERLEAF_DIR") or os.path.join(ROOT, "overleaf"),
+        help="manuscript repository (default: $HBML_OVERLEAF_DIR, then ./overleaf)",
+    )
     ap.add_argument("--update", action="store_true", help="freeze the current manuscript as the baseline")
-    ap.add_argument("--manifests-dir", default=os.environ.get("HBML_MANIFEST_DIR"),
-                    help="folder holding <cohort>_manifest.csv for hall, dubosson, azt1d, ohiot1dm, brist1d and "
-                         "brist1d_15min (flat, or in <cohort>/ subfolders). Default: $HBML_MANIFEST_DIR, then "
-                         "<repo>/<cohort>/ and ~/Documents/HedgeProject_Archive/manifests")
+    ap.add_argument(
+        "--manifests-dir",
+        default=os.environ.get("HBML_MANIFEST_DIR"),
+        help="folder holding <cohort>_manifest.csv for hall, dubosson, azt1d, ohiot1dm, brist1d and "
+        "brist1d_15min (flat, or in <cohort>/ subfolders). Default: $HBML_MANIFEST_DIR, then "
+        "<repo>/<cohort>/ and ~/Documents/HedgeProject_Archive/manifests",
+    )
     ap.add_argument("--quick", action="store_true", help="skip post_review_coverage.py")
     ap.add_argument("--keep", action="store_true", help="keep the scratch directory")
     a = ap.parse_args()
@@ -223,19 +233,24 @@ def main():
         snap = snapshot(ovl)
         snap["meta"] = {
             "created": datetime.date.today().isoformat(),
-            "code_commit": subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"],
-                                          capture_output=True, text=True).stdout.strip(),
-            "manuscript_commit": subprocess.run(["git", "-C", ovl, "rev-parse", "--short", "HEAD"],
-                                                capture_output=True, text=True).stdout.strip(),
-            "n_macros": len(snap["macros"]), "n_tables_tex": len(snap["tables_tex"]),
+            "code_commit": subprocess.run(
+                ["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True
+            ).stdout.strip(),
+            "manuscript_commit": subprocess.run(
+                ["git", "-C", ovl, "rev-parse", "--short", "HEAD"], capture_output=True, text=True
+            ).stdout.strip(),
+            "n_macros": len(snap["macros"]),
+            "n_tables_tex": len(snap["tables_tex"]),
             "n_tables_csv": len(snap["tables_csv"]),
         }
         os.makedirs(os.path.dirname(BASELINE), exist_ok=True)
         with open(BASELINE, "w", encoding="utf-8") as fh:
             json.dump(snap, fh, indent=1, sort_keys=True)
             fh.write("\n")
-        print(f"Baseline written: {snap['meta']['n_macros']} macros, {snap['meta']['n_tables_tex']} LaTeX tables, "
-              f"{snap['meta']['n_tables_csv']} csvreader tables -> {os.path.relpath(BASELINE, ROOT)}")
+        print(
+            f"Baseline written: {snap['meta']['n_macros']} macros, {snap['meta']['n_tables_tex']} LaTeX tables, "
+            f"{snap['meta']['n_tables_csv']} csvreader tables -> {os.path.relpath(BASELINE, ROOT)}"
+        )
         return 0
 
     if not os.path.exists(BASELINE):
@@ -251,7 +266,11 @@ def main():
         name = f"{d}_manifest.csv"
         cands = []
         for root_dir in search:
-            cands += [os.path.join(ROOT, d, name)] if root_dir is None else [os.path.join(root_dir, name), os.path.join(root_dir, d, name)]
+            cands += (
+                [os.path.join(ROOT, d, name)]
+                if root_dir is None
+                else [os.path.join(root_dir, name), os.path.join(root_dir, d, name)]
+            )
         hit = next((c for c in cands if os.path.exists(c)), None)
         if hit:
             found[d] = hit
@@ -259,8 +278,10 @@ def main():
             missing.append(f"{d}/{name}")
     if missing:
         print("Missing cohort manifests (needed for sample-size and span macros): " + ", ".join(missing))
-        print("Put them in a folder and pass --manifests-dir (or set HBML_MANIFEST_DIR), "
-              "e.g. ~/Documents/HedgeProject_Archive/manifests.")
+        print(
+            "Put them in a folder and pass --manifests-dir (or set HBML_MANIFEST_DIR), "
+            "e.g. ~/Documents/HedgeProject_Archive/manifests."
+        )
         return 2
 
     tmp = tempfile.mkdtemp(prefix="hbml_baseline_")
@@ -318,9 +339,11 @@ def main():
             if not ok:
                 problems.append(f"{rel}: {msg}")
 
-        print(f"\nCompared {len(base['macros'])} manuscript macros, {len(base['tables_tex'])} LaTeX tables, "
-              f"{len(base['tables_csv'])} csvreader tables and {n_rewritten} regenerated CSVs "
-              f"(largest CSV difference: abs {worst[0]:.2g}, rel {worst[1]:.2g}).")
+        print(
+            f"\nCompared {len(base['macros'])} manuscript macros, {len(base['tables_tex'])} LaTeX tables, "
+            f"{len(base['tables_csv'])} csvreader tables and {n_rewritten} regenerated CSVs "
+            f"(largest CSV difference: abs {worst[0]:.2g}, rel {worst[1]:.2g})."
+        )
         if problems:
             print(f"BASELINE MISMATCH ({len(problems)}):")
             for p in problems[:200]:

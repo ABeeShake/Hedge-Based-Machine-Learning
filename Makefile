@@ -35,7 +35,7 @@ ALL_COHORTS      := $(DEV_COHORTS) $(EXTERNAL)
 POST_REVIEW_OUT  := external_results/post_review
 
 .DEFAULT_GOAL := help
-.PHONY: help all paper check baseline-update env lock test \
+.PHONY: help all paper check lint format baseline-update env lock test \
         data data-glucobench data-replication data-ohiot1dm-xml \
         simulate simulate-secondary postprocess \
         analysis analysis-dev analysis-external analysis-secondary analysis-loss post-review \
@@ -67,6 +67,15 @@ lock:  ## Re-resolve requirements.lock from requirements.txt, constrained to the
 test:  ## Engine and post-review unit tests (synthetic data only)
 	$(PY) tests/test_engine.py
 	$(PY) tests/test_post_review_synthetic.py
+
+FORMATTED := ExpMethods/paths.py ExpMethods/evaluation.py tools/baseline_check.py
+
+lint:  ## ruff (install: pip install -r requirements-dev.txt): unused imports, undefined names; format check on FORMATTED
+	ruff check .
+	ruff format --check $(FORMATTED)
+
+format:  ## Apply ruff format to the modules listed in FORMATTED
+	ruff format $(FORMATTED)
 
 # ───────────────────────────── baseline check ─────────────────────────────
 check:  ## Rebuild macros/tables from locked CSVs and compare with baseline/ (fast, no Outputs/ needed)

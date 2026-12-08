@@ -45,7 +45,6 @@ Outputs
   <out_dir>/regime_summary.csv                   — per-patient regime distribution (%)
 """
 
-import os
 import argparse
 import numpy as np
 import pandas as pd
