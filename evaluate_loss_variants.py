@@ -14,7 +14,6 @@ Usage:
 import argparse
 import csv
 import glob
-import math
 import os
 import sys
 from collections import defaultdict

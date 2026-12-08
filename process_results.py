@@ -14,8 +14,7 @@ import ExpMethods.visualizations as viz
 from ExpMethods.globals import GlobalValues
 from glob import glob
 from ExpMethods.simulate import (
-    MixingMethods, AlphaMethods, EtaMethods,
-    get_weighted_forecasts_adaptive,
+    MixingMethods, AlphaMethods, get_weighted_forecasts_adaptive,
     get_weighted_forecasts_advanced,
 )
 

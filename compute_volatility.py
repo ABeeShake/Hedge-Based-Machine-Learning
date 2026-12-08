@@ -13,12 +13,11 @@ Usage:
     python compute_volatility.py --cgmacros_dir ./cgmacros --weinstock_dir ./weinstock
 """
 
-import os  
 import argparse
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict
 
 
 def load_glucose_data(file_path: str) -> pd.DataFrame:

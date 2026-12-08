@@ -30,10 +30,9 @@ import time
 import glob
 import json
 import argparse
-from typing import List, Dict, Any, Tuple, Optional
+from typing import List, Dict, Any, Optional
 
 import pandas as pd
-import numpy as np
 
 # Ensure project root is in path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -481,12 +480,12 @@ def main():
         grid = build_grid_tasks(conditions_spec=cond_spec or default_spec, chunk_size=chunk_sz, registry=registry)
         if 0 <= grid_task_id < len(grid):
             task_info = grid[grid_task_id]
-            print(f"==============================================================================")
+            print("==============================================================================")
             print(f"Executing Grid Task [{grid_task_id}/{len(grid)-1}]:")
             print(f"  Condition:       {task_info['condition_idx']} ({task_info['dataset']})")
             print(f"  Horizon/Context: {task_info['horizon_str']}hr / {task_info['context_str']}hr")
             print(f"  Patient Chunk:   #{task_info['patient_chunk']} (Patients {task_info['start_patient']}..{task_info['end_patient']-1} of {task_info['total_patients']})")
-            print(f"==============================================================================")
+            print("==============================================================================")
             run_condition(
                 cond=registry[task_info["condition_idx"]],
                 chunk_size=task_info["chunk_size"],

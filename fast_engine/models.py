@@ -20,7 +20,6 @@ the cheap experts and the tests run without them.
 """
 import os
 import time
-from typing import Optional
 
 import numpy as np
 

@@ -1,0 +1,2 @@
+# Development tools (not needed to reproduce the paper)
+ruff==0.17.6

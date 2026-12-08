@@ -65,7 +65,6 @@ differences and no interpretation.
 Usage: python3 post_review_detector.py --descriptive-fallback DevRef=70
 """
 import argparse
-import csv
 import os
 import sys
 
