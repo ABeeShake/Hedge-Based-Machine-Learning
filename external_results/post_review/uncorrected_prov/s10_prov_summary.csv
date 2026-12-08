@@ -1,3 +1,0 @@
-cohort,n_participants,n_metabonet_readings,share_readings_matched,max_share_scored_targets_unmatched,full_rerun_required,n_metabonet_without_original,n_original_not_in_metabonet
-azt1d,23,274537,0.6366354990402022,0.36536196533460996,True,0,2
-brist1d,19,795507,0.6739638997519821,0.3183325992302749,True,0,1
