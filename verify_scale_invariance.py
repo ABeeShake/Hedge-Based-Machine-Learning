@@ -17,6 +17,7 @@ Specifically, we verify:
 
 import numpy as np
 import ExpMethods.aggregators as agg
+from ExpMethods.globals import Seeds
 from ExpMethods.aggregators import run_hedge, online_losses
 
 VARIANT_SPECS = {
@@ -34,7 +35,7 @@ def main():
     print("VERIFYING PROPOSITION 1: SCALE-INVARIANCE OF PRODUCTION HBML AGGREGATORS")
     print("=" * 80)
 
-    np.random.seed(42)
+    np.random.seed(Seeds.SCALE_INVARIANCE)
     T = 1000
     K = 5
     start = 21

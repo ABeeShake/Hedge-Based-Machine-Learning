@@ -51,6 +51,7 @@ from scipy.stats import norm
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 import calculate_statistics as cstat  # noqa: E402
+from ExpMethods.globals import Seeds  # noqa: E402
 
 EXPERTS = ["ARIMA", "ETS", "NHITS", "NODE", "XGBoost", "Persistence", "RunningMean"]
 DEV = ["weinstock", "cgmacros"]
@@ -59,7 +60,7 @@ REPLICATION = ["azt1d", "ohiot1dm", "brist1d"]
 STRATUM_15 = "brist1d_15min"
 HORIZONS = ["0.5", "2", "5"]
 CONTEXTS = ["6", "12", "24", "full"]
-SEED = 42
+SEED = Seeds.BOOTSTRAP
 MARGIN = float(cstat.EQUIV_MARGIN_MGDL)
 COLS_READ = ["HBML", "Uniform", "FTL"] + EXPERTS
 

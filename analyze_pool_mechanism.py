@@ -30,7 +30,7 @@ sys.path.insert(0, BASE_DIR)
 
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
-from ExpMethods.globals import GlobalValues as G  # noqa: E402
+from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 import evaluate_clinical_and_weights as ecw  # noqa: E402
 
 TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
@@ -142,7 +142,7 @@ def load_config(ds, h_str, h_disp, ctx, keep):
     return out
 
 
-def boot_ci(d, n_boot, seed=11):
+def boot_ci(d, n_boot, seed=Seeds.POOL_MECH_BOOT):
     d = np.asarray(d, float)
     d = d[np.isfinite(d)]
     if len(d) < 5:
@@ -172,7 +172,7 @@ def main():
                 cols = parts[0]["cols"]
                 print(f"{ds} h={h_disp} ctx={ctx}: {len(parts)} participants", flush=True)
                 # fixed convex weights, participant-level CV
-                rng = np.random.default_rng(0)
+                rng = np.random.default_rng(Seeds.POOL_MECH_FOLDS)
                 fold = rng.permutation(len(parts)) % a.folds
                 w_cv = {}
                 for k in range(a.folds):

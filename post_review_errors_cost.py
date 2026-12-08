@@ -46,6 +46,7 @@ import numpy as np
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
+from ExpMethods.globals import Seeds  # noqa: E402
 
 COHORTS = ["weinstock", "cgmacros", "hall", "dubosson", "azt1d", "ohiot1dm", "brist1d"]
 DEV = ("weinstock", "cgmacros")
@@ -221,7 +222,7 @@ def section_11(cost_rows, hw_path):
     fit = {e: float(np.nanmean([r[2] for r in recs if r[0] == e])) if any(np.isfinite(r[2]) for r in recs if r[0] == e)
            else 0.0 for e in experts}
     hedge_s, _ = setm.hedge_update_seconds(len(experts))
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(Seeds.TIMING)
     w = rng.dirichlet(np.ones(len(experts)))
     f = rng.normal(140, 30, len(experts))
     t0 = time.perf_counter()

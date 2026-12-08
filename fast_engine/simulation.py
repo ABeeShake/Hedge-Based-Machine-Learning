@@ -24,6 +24,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from ExpMethods.globals import Seeds
 from .models import build_experts
 
 ENGINE_VERSION = "2.3"
@@ -49,7 +50,7 @@ def load_series(csv_path):
 
 class FastRollingSimulation:
     def __init__(self, horizon=6, context_len=-1, burn_in=None, retrain_interval=None,
-                 end_step=None, experts: Optional[List[str]] = None, clip=None, seed=0,
+                 end_step=None, experts: Optional[List[str]] = None, clip=None, seed=Seeds.ENGINE,
                  start_step=None, min_segment_history=None, max_gap_min=None, expert_loss="mse"):
         G = _defaults()
         self.horizon = int(horizon)
@@ -197,7 +198,7 @@ def _worker_run_patient(task):
 
 
 def run_cohort(csv_paths, horizon=6, context_len=-1, output_dir=None, n_workers=4, skip_existing=True,
-               burn_in=None, retrain_interval=None, experts=None, end_step=None, seed=0, start_step=None,
+               burn_in=None, retrain_interval=None, experts=None, end_step=None, seed=Seeds.ENGINE, start_step=None,
                expert_loss="mse"):
     """Simulate every participant in csv_paths in parallel; returns {id: seconds}."""
     from concurrent.futures import ProcessPoolExecutor

@@ -24,14 +24,14 @@ import pandas as pd
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 from ExpMethods import aggregators as agg  # noqa: E402
-from ExpMethods.globals import GlobalValues as G  # noqa: E402
+from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION  # noqa: E402
 
 DISPLAY = {"ARIMA": "AutoARIMA", "ETS": "AutoETS"}
 
 
 def hedge_update_seconds(K, T=3000, reps=5):
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(Seeds.TIMING)
     y = 140 + rng.normal(0, 30, T)
     F = y[:, None] + rng.normal(0, 20, (T, K))
     L = agg.online_losses(F, y, G.burn_in_steps, 6)

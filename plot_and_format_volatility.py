@@ -16,7 +16,7 @@ from scipy.stats import mannwhitneyu
 
 import sys
 sys.path.append(os.path.abspath(os.path.dirname(__file__)))
-from ExpMethods.globals import GlobalValues
+from ExpMethods.globals import GlobalValues, Seeds
 
 plt.rcParams.update(GlobalValues.plot_params)
 
@@ -67,7 +67,7 @@ def plot_volatility(df, output_dir):
     # 1. Boxplots
     fig, axes = plt.subplots(1, 5, figsize=(22, 7)) # Increased figure size slightly
     plt.subplots_adjust(wspace=0.4)
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(Seeds.PLOT_JITTER)
     
     for i, (metric, label) in enumerate(metrics.items()):
         data_to_plot = [df[df['dataset'] == ds][metric].dropna() for ds in unique_datasets]

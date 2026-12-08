@@ -38,7 +38,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
-from ExpMethods.globals import GlobalValues as G  # noqa: E402
+from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 from fast_engine import features as ft  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION, load_grid  # noqa: E402
 
@@ -253,7 +253,7 @@ def main():
     ap.add_argument("--horizon", choices=["half", "2", "5", "all"], default="all")
     ap.add_argument("--context", default="full", choices=list(CTX))
     ap.add_argument("--folds", type=int, default=5)
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=Seeds.SECONDARY_SUBSET)
     ap.add_argument("--nhits_steps", type=int, default=3000)
     ap.add_argument("--xgb_rounds", type=int, default=400)
     ap.add_argument("--max_windows", type=int, default=4000, help="Training windows sampled per participant.")

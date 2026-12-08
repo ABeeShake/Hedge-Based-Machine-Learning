@@ -27,7 +27,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
-from ExpMethods.globals import GlobalValues as G  # noqa: E402
+from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION  # noqa: E402
 
 OUT_ROOT = os.path.join(BASE, "Outputs", "secondary", "cadence")
@@ -146,7 +146,7 @@ def main():
     ap.add_argument("--intervals", nargs="+", type=int, default=[72, 288, 576])
     ap.add_argument("--reference", type=int, default=288)
     ap.add_argument("--n_participants", type=int, default=20, help="Per dataset; fixed random subset.")
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=Seeds.SECONDARY_SUBSET)
     ap.add_argument("--n_workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 4)))
     a = ap.parse_args()
     a.datasets = ["weinstock", "cgmacros"] if a.dataset == "all" else [a.dataset]

@@ -34,8 +34,9 @@ from scipy.stats import bootstrap
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 import post_review_comparisons as prc  # noqa: E402
+from ExpMethods.globals import Seeds  # noqa: E402
 
-SEED = 2026
+SEED = Seeds.COVERAGE
 POPULATIONS = [("dubosson", ["dubosson"], 7), ("ohiot1dm", ["ohiot1dm"], 12), ("brist1d", ["brist1d"], 14),
                ("azt1d", ["azt1d"], 23), ("pooled", ["azt1d", "ohiot1dm", "brist1d"], 49)]
 

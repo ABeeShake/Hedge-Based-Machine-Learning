@@ -1,29 +1,33 @@
 # HBML — Hedge-Based Machine Learning for CGM Glucose Forecasting
-# Exact versions recorded in overleaf/tables/runtime_env.csv for Engine v2.3
-# (Python 3.12.12, Linux 6.17.9-76061709-generic, AMD EPYC 9754, CPU mode).
-# Install with: pip install -r requirements.txt
+# Direct dependencies, all pinned exactly. Python 3.12 (paper runs: 3.12.12, see .python-version).
+# Fully resolved transitive pins: requirements.lock (regenerate with `make lock`).
 #
-# GPU note: torch was installed as 2.14.1+cu130 on the GPU-equipped compute node
-# (the locked Engine v2.3 simulations ran in deterministic CPU mode).
+# Versions marked [paper] are the ones recorded on the simulation VM in overleaf/tables/runtime_env.csv.
+# Versions marked [VM freeze] were taken from the VM `pip freeze` supplied on 2026-12-08.
+#
+# GPU note: torch was installed as 2.14.1+cu130 on the VM, but the locked Engine v2.3 simulations ran
+# in deterministic CPU mode (FAST_ENGINE_DEVICE=cpu), so the CPU build gives the same results.
 
 # ── Core scientific stack ─────────────────────────────────────────────────────
-numpy==2.5.4
-pandas==2.3.3
-scipy==1.18.1
-scikit-learn>=1.3,<2
-pyarrow>=18.0
+numpy==2.5.4               # [paper]
+pandas==2.3.3              # [paper]
+scipy==1.18.1              # [paper]
+scikit-learn==1.9.1        # [VM freeze]
+pyarrow==26.0.0            # [paper VM]
 
 # ── Deep learning ─────────────────────────────────────────────────────────────
-torch==2.14.1
-lightning>=2.1,<3          # PyTorch Lightning training loop
-torchdiffeq>=0.2.4         # ODE solver backend for Neural ODE
-torchdyn==1.0.6            # Neural ODE model construction
+torch==2.14.1              # [paper]
+lightning==2.6.6           # [VM freeze] PyTorch Lightning training loop (N-HITS via neuralforecast)
+torchdiffeq==0.2.5         # [VM freeze] ODE solver backend for Neural ODE
+torchdyn==1.0.6            # [paper]
 
 # ── Forecasting libraries ─────────────────────────────────────────────────────
-statsforecast==2.1.1       # AutoARIMA, AutoETS (StatsForecast)
-neuralforecast==3.3.0      # N-HITS (NeuralForecast)
-xgboost==3.4.1             # XGBoost gradient-boosted trees
+statsforecast==2.1.1       # [paper] AutoARIMA, AutoETS
+neuralforecast==3.3.0      # [paper] N-HITS
+xgboost==3.4.1             # [paper]
 
 # ── Plotting ──────────────────────────────────────────────────────────────────
-matplotlib>=3.7,<4
-seaborn>=0.13,<1
+matplotlib==3.11.2         # [VM freeze]
+
+# ── Data preparation ──────────────────────────────────────────────────────────
+pyzipper==0.3.6            # not in the VM freeze (only needed for the OhioT1DM provenance check); newest release

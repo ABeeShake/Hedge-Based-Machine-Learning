@@ -33,7 +33,7 @@ from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import common as cm  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
 from ExpMethods.common import find_hypo_episodes  # noqa: E402
-from ExpMethods.globals import GlobalValues as G  # noqa: E402
+from ExpMethods.globals import GlobalValues as G, Seeds  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION  # noqa: E402
 # Set HBML_EVAL_ENGINE=2.2 to run these analyses on the cached v2.2 forecasts before the v2.3 re-run.
 ENGINE_VERSION = os.environ.get("HBML_EVAL_ENGINE", ENGINE_VERSION)
@@ -393,7 +393,7 @@ def evaluate_hypo_trajectory(y, pred, scored_mask, h, diabetes_type=1,
 
 
 def matched_far_comparison(pp_rows, far_targets=(0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 1.0),
-                           warning_minutes=WARNING_MINUTES, n_boot=2000, seed=7,
+                           warning_minutes=WARNING_MINUTES, n_boot=2000, seed=Seeds.HYPO_BOOT,
                            reference="HBML", comparators=("Persistence", "BestExpert")):
     """Sensitivity at matched false-alert rates with participant-clustered bootstrap intervals."""
     models = sorted({r["model"] for r in pp_rows})
