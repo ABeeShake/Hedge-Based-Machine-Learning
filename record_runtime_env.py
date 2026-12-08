@@ -11,7 +11,8 @@ import os
 import platform
 import subprocess
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overleaf", "tables", "runtime_env.csv")
+from ExpMethods import paths  # noqa: E402
+OUT = os.path.join(paths.TABLES_DIR, "runtime_env.csv")
 
 
 def _cpu_model():

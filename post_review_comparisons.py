@@ -298,7 +298,8 @@ def main():
     global N_BOOT
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--results-root", default=os.path.join(BASE_DIR, "external_results"))
-    ap.add_argument("--dev-table", default=os.path.join(BASE_DIR, "overleaf", "tables", "rmse_participant.csv"))
+    from ExpMethods import paths  # noqa: E402
+    ap.add_argument("--dev-table", default=os.path.join(paths.TABLES_DIR, "rmse_participant.csv"))
     ap.add_argument("--out", default=None)
     ap.add_argument("--n-boot", type=int, default=10000)
     a = ap.parse_args()

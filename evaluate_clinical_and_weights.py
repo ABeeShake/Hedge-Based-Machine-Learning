@@ -904,7 +904,8 @@ def main():
                 w.writerows(mf_rows)
             print(f"Wrote {mf_path} ({len(mf_rows)} rows; participant-clustered bootstrap)")
         if not no_plots:
-            _plot_threshold_sweep(sweep_rows, os.path.join(BASE_DIR, "overleaf", "images", "clinical", "fig_hypo_threshold_sweep.pdf"))
+            from ExpMethods import paths  # noqa: E402
+            _plot_threshold_sweep(sweep_rows, os.path.join(paths.IMAGES_DIR, "clinical", "fig_hypo_threshold_sweep.pdf"))
 
     if regime_rows:
         r_path = os.path.join(TABLES_DIR, "regime_summary_table.csv")

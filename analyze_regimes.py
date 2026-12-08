@@ -321,7 +321,8 @@ def main():
     # Discover patients from regime files, intersected with retained RMSE participants when available
     regime_files = sorted(glob(os.path.join(args.regimes_dir, "*_regimes.csv")))
     patient_ids  = [Path(f).stem.replace("_regimes", "") for f in regime_files]
-    ret_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overleaf", "tables", "rmse_participant.csv")
+    from ExpMethods import paths  # noqa: E402
+    ret_path = os.path.join(paths.TABLES_DIR, "rmse_participant.csv")
     if os.path.exists(ret_path):
         _rdf = pd.read_csv(ret_path, dtype={"id": str, "context": str, "horizon": str})
         _hz = "0.5" if str(args.horizon).strip() in ("half", "0.5", "0p5") else str(args.horizon).strip().replace(".0", "")

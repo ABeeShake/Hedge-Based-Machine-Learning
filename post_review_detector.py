@@ -279,7 +279,8 @@ def select_devref(dev_table):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default=os.path.join(BASE_DIR, "external_results", "post_review"))
-    ap.add_argument("--dev-table", default=os.path.join(BASE_DIR, "overleaf", "tables", "rmse_participant.csv"))
+    from ExpMethods import paths  # noqa: E402
+    ap.add_argument("--dev-table", default=os.path.join(paths.TABLES_DIR, "rmse_participant.csv"))
     ap.add_argument("--descriptive-fallback", action="append", default=[], metavar="DETECTOR=THETA",
                     help="Deviation of 30 Nov 2026: run DETECTOR at THETA, descriptively, if it has no admissible "
                          "threshold (e.g. DevRef=70). Not used for HBML or Persistence.")

@@ -122,7 +122,7 @@ def snapshot(ovl):
 # ───────────────────────── running in a scratch copy ─────────────────────────
 def git_files(repo):
     try:
-        out = subprocess.check_output(["git", "-C", repo, "ls-files", "-z"], stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(["git", "-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], stderr=subprocess.DEVNULL)
         return [f for f in out.decode().split("\0") if f]
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
@@ -195,7 +195,8 @@ def run_steps(work, steps, label):
     for step in steps:
         cmd = [sys.executable] + step
         print(f"  [{label}] {' '.join(step)}", flush=True)
-        res = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+        env = dict(os.environ, HBML_OVERLEAF_DIR=os.path.join(work, "overleaf"))  # never write outside the scratch copy
+        res = subprocess.run(cmd, cwd=work, capture_output=True, text=True, env=env)
         if res.returncode != 0:
             print(res.stdout[-3000:], res.stderr[-3000:], sep="\n")
             raise SystemExit(f"FAILED: {' '.join(step)} (exit {res.returncode})")
@@ -203,7 +204,8 @@ def run_steps(work, steps, label):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--overleaf", default=os.path.join(ROOT, "overleaf"), help="manuscript repository")
+    ap.add_argument("--overleaf", default=os.environ.get("HBML_OVERLEAF_DIR") or os.path.join(ROOT, "overleaf"),
+                    help="manuscript repository (default: $HBML_OVERLEAF_DIR, then ./overleaf)")
     ap.add_argument("--update", action="store_true", help="freeze the current manuscript as the baseline")
     ap.add_argument("--manifests-dir", default=os.environ.get("HBML_MANIFEST_DIR"),
                     help="folder holding <cohort>_manifest.csv for hall, dubosson, azt1d, ohiot1dm, brist1d and "

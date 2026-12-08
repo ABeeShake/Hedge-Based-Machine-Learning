@@ -19,7 +19,8 @@ import re
 import sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-OVERLEAF = os.path.join(BASE, "overleaf")
+from ExpMethods import paths  # noqa: E402
+OVERLEAF = paths.OVERLEAF_DIR
 MACROS = os.path.join(OVERLEAF, "sections", "generated_macros.tex")
 PR_MACROS = os.path.join(OVERLEAF, "sections", "post_review_macros.tex")
 sys.path.insert(0, BASE)

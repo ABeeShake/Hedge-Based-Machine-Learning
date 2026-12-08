@@ -17,7 +17,7 @@
 
 SHELL      := /bin/bash
 PY         ?= $(if $(wildcard ./hedge-env/bin/python3),./hedge-env/bin/python3,python3)
-OVERLEAF   ?= overleaf
+OVERLEAF   ?= $(or $(HBML_OVERLEAF_DIR),overleaf)
 IMAGES     := $(OVERLEAF)/images
 
 # Deterministic CPU execution, exactly as for the locked runs.
