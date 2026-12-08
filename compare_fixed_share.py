@@ -34,7 +34,6 @@ Outputs go to ./fs_comparison/ .
 """
 import argparse
 import glob
-import math
 import os
 import sys
 
@@ -44,6 +43,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
+from ExpMethods.evaluation import rmse, wilcoxon_p  # noqa: E402
 from ExpMethods.globals import GlobalValues  # noqa: E402
 from fast_engine.simulation import ENGINE_VERSION, meta_path  # noqa: E402
 
@@ -87,8 +87,6 @@ def find_targets(root, dataset, pid):
         return None
 
 
-def rmse(loss, mask):
-    return ev.rmse(loss, mask)
 
 
 def _one_participant(task):
@@ -150,24 +148,6 @@ def run_condition(root, dataset, hkey, ctx, min_mtime, workers=1):
     return pd.DataFrame([r for rows in res for r in rows]), info
 
 
-def wilcoxon_p(d):
-    """Two-sided Wilcoxon signed-rank p-value (SciPy if present, else normal approximation)."""
-    d = np.asarray(d, dtype=float)
-    d = d[np.isfinite(d) & (d != 0)]
-    if len(d) < 6:
-        return float("nan")
-    try:
-        from scipy.stats import wilcoxon
-        return float(wilcoxon(d).pvalue)
-    except Exception:
-        r = pd.Series(np.abs(d)).rank().to_numpy()
-        n = len(d)
-        w = r[d > 0].sum()
-        mu = n * (n + 1) / 4
-        ties = pd.Series(np.abs(d)).value_counts().to_numpy()
-        var = n * (n + 1) * (2 * n + 1) / 24 - (ties ** 3 - ties).sum() / 48
-        z = (w - mu) / math.sqrt(var)
-        return float(math.erfc(abs(z) / math.sqrt(2)))
 
 
 def build_report(out_dir, drop_mismatched=False):

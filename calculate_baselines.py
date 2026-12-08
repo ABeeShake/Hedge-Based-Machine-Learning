@@ -21,7 +21,6 @@ Outputs: overleaf/tables/baselines_comparison.csv, baselines_participant.csv,
 """
 import argparse
 import glob
-import math
 import os
 import sys
 
@@ -32,6 +31,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
+from ExpMethods.evaluation import rmse as _rmse, wilcoxon_p  # noqa: E402
 from ExpMethods.globals import GlobalValues  # noqa: E402
 
 TABLES_DIR = os.path.join(BASE_DIR, "overleaf", "tables")
@@ -49,26 +49,8 @@ EVAL = GlobalValues.eval_slice()
 BASELINES = ["persistence", "climatology", "uniform"]
 
 
-def _rmse(sq, mask):
-    return ev.rmse(sq, mask)
 
 
-def wilcoxon_p(d):
-    d = np.asarray(d, dtype=float)
-    d = d[np.isfinite(d) & (d != 0)]
-    if len(d) < 6:
-        return np.nan
-    try:
-        from scipy.stats import wilcoxon
-        return float(wilcoxon(d).pvalue)
-    except Exception:  # SciPy missing: normal approximation with tie correction
-        a = pd.Series(np.abs(d))
-        r = a.rank().to_numpy()
-        n = len(d)
-        ties = a.value_counts().to_numpy()
-        var = n * (n + 1) * (2 * n + 1) / 24 - (ties ** 3 - ties).sum() / 48
-        z = (r[d > 0].sum() - n * (n + 1) / 4) / math.sqrt(var)
-        return float(math.erfc(abs(z) / math.sqrt(2)))
 
 
 def load_targets(ds, pid):
