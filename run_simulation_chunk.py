@@ -12,7 +12,7 @@ Usage Examples:
   python3 run_simulation_chunk.py --condition_idx 0
 
   # Run on SLURM (auto-detects SLURM_ARRAY_TASK_ID and SLURM_CPUS_PER_TASK):
-  sbatch --array=0-23 slurm/submit_simulation_array.slurm
+  bash slurm/submit_grid.sh --conditions 0-23 --chunk_size 20 --throttle 4
 
   # Run a patient chunk within a condition:
   python3 run_simulation_chunk.py --condition_idx 12 --chunk_size 20 --patient_chunk 0

@@ -8,8 +8,7 @@ Usage Examples:
   # Post-process a single condition by array index (0-23):
   python3 run_postprocess_chunk.py --condition_idx 0
 
-  # Post-process on SLURM (auto-detects SLURM_ARRAY_TASK_ID):
-  sbatch --array=0-23 slurm/submit_postprocess_array.slurm
+  # On SLURM, see slurm/run_external_post.slurm and slurm/rerun_all_cached_post.slurm.
 
   # Post-process all conditions that have completed simulations:
   python3 run_postprocess_chunk.py --all_completed
