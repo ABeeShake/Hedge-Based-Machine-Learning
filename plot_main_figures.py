@@ -97,7 +97,7 @@ def fig_paired_forest():
         g = d[d.dataset == ds].copy()
         g["ctx_order"] = g.context.map({"6": 0, "12": 1, "24": 2, "full": 3})
         g = g.sort_values(["horizon", "ctx_order"])
-        ypos, labels, y, gap = [], [], 0, 0
+        ypos, labels, y = [], [], 0
         prev_h = None
         for _, r in g.iterrows():
             if prev_h is not None and r.horizon != prev_h:

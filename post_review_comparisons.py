@@ -255,7 +255,6 @@ def simultaneous(groups, weighting="participant", n_boot=None, seed=SEED, level=
     n_boot = n_boot or N_BOOT
     w = cohort_weights(groups, weighting)
     w2 = w ** 2
-    C = len(groups)
     K = groups[0].shape[1]
 
     m0 = np.array([M.mean(axis=0) for M in groups])

@@ -31,6 +31,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
+from ExpMethods.common import fmt_p_sci  # noqa: E402
 from ExpMethods.evaluation import rmse as _rmse, wilcoxon_p  # noqa: E402
 from ExpMethods.globals import GlobalValues  # noqa: E402
 
@@ -223,17 +224,6 @@ def evaluate_baselines(allow_mismatch=False):
     return out
 
 
-def _fmt_p(p):
-    if pd.isna(p):
-        return "---"
-    p = float(p)
-    if p < 1e-3:
-        s = f"{p:.1e}"
-        base, exp = s.split("e")
-        return f"\\ensuremath{{{base}\\times 10^{{{int(exp)}}}}}"
-    return f"{p:.3f}"
-
-
 def generate_latex_table(df, output_tex):
     cols = ["persistence_rmse", "climatology_rmse", "uniform_rmse", "best_expert_rmse", "hbml_rmse"]
     lines = [r"\begin{table}[htbp]", r"\centering", r"\scriptsize", r"\setlength{\tabcolsep}{2.2pt}",
@@ -255,8 +245,8 @@ def generate_latex_table(df, output_tex):
             cells = [("---" if pd.isna(v) else (f"\\textbf{{{v:.2f}}}" if abs(v - lo) < 5e-3 else f"{v:.2f}")) for v in vals]
             red = r.get("hbml_reduction_vs_persistence_pct", np.nan)
             cells.append("---" if pd.isna(red) else f"{red:+.1f}")
-            cells.append(_fmt_p(r.get("wilcoxon_p_vs_persistence", np.nan)))
-            cells.append(_fmt_p(r.get("wilcoxon_p_vs_uniform", np.nan)))
+            cells.append(fmt_p_sci(r.get("wilcoxon_p_vs_persistence", np.nan)))
+            cells.append(fmt_p_sci(r.get("wilcoxon_p_vs_uniform", np.nan)))
         lines.append(f"{ds} & {HORIZON_LABEL[r['horizon']]} & {'Full' if r['context'] == 'full' else r['context'] + ' hr'} & {n_str} & "
                      + " & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular*}",

@@ -208,8 +208,6 @@ def get_methods_advanced(settings, **kwargs):
     HBML-SFH-SD   : SFH with Symmetric Decay (decays both cum_loss and L_max)
     HBML-SFH-Meta : Two-layer meta-hedge over a grid of gamma values
     """
-    eta_init      = kwargs.get("eta",           10.0)
-    norm_type     = kwargs.get("norm_type",     "ratio")
     forecast_type = kwargs.get("forecast_type", "mean")
     sfhdf_gamma   = kwargs.get("gamma",         0.2)    # from gamma_search or default
     sfh_sd_gamma  = kwargs.get("sd_gamma",      sfhdf_gamma)  # may differ from sfhdf_gamma
@@ -316,14 +314,6 @@ def main():
     except Exception:
         horizon, context = "unknown", "unknown"
     
-    target_col = "Libre.GL" if dataset_name == "weinstock" else "Dexcom.GL"
-    sample_csvs = sorted(f for f in glob(os.path.join(data_dir, "*.csv")) if os.path.basename(f) != f"{dataset_name}.csv")
-    if sample_csvs:
-        hdr = list(pd.read_csv(sample_csvs[0], nrows=0).columns)
-        for cand_col in ("Libre.GL", "Dexcom.GL", "glucose", "gl"):
-            if cand_col in hdr:
-                target_col = cand_col
-                break
     
 
     mix_funcs = {
@@ -852,7 +842,6 @@ def plot_zoomed_regrets(avgrdict, q5rdict, q95rdict, omit = [], start=100, end=-
     
     rep = {"(d)": "(decay)", "(fd)": "(fast decay)", "(c)": "(constant)"}
     rep = dict((re.escape(k), v) for k, v in rep.items())
-    pattern = re.compile("|".join(rep.keys()))
         
     for i,key in enumerate(avg_r_dict.keys()):
         T = (np.arange(len(avg_r_dict[key])) + 1)[start:end]

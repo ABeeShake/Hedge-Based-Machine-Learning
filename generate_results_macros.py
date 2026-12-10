@@ -45,6 +45,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 from ExpMethods import paths  # noqa: E402
+from ExpMethods.common import tex_p as common_tex_p  # noqa: E402
 TABLES_DIR = paths.TABLES_DIR
 SECTIONS_DIR = paths.SECTIONS_DIR
 OUTPUT_FILE = os.path.join(SECTIONS_DIR, "generated_macros.tex")
@@ -98,15 +99,8 @@ def dataset_label(raw):
 
 
 def tex_p(p):
-    """p-value usable in text and in math mode."""
-    if p is None:
-        return None
-    if p >= 0.01:
-        return f"{p:.3f}"
-    if p >= 0.001:
-        return f"{p:.2g}"          # two significant figures, so 0.00118 is not shown as 0.001
-    m, e = f"{p:.1e}".split("e")
-    return f"\\ensuremath{{{m}\\times10^{{{int(e)}}}}}"
+    """p-value for macros and tables (ExpMethods.common.tex_p, math-mode safe); None stays None."""
+    return common_tex_p(p, nan_str=None, ensuremath=True)
 
 
 def read_rows(name):

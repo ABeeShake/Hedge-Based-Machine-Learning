@@ -98,7 +98,6 @@ def weighted_forecast(forecasts, losses,**kwargs):
     T,m = l_mat.shape
     W = np.ones((T+1, m)) / m
     Wt = np.ones(m)
-    Delta = 0
     alpha = kwargs.get("alpha", .5)
     eta = kwargs.get("eta",1)
     jt_prev = -1
@@ -466,7 +465,6 @@ def weighted_forecast_adaptive_eta(forecasts, losses, **kwargs):
     T, m = l_mat.shape
     W = np.ones((T+1, m)) / m
     Wt = np.ones(m)
-    Delta = 0
     alpha = kwargs.get("alpha", .5)
     eta_init = kwargs.get("eta", 1)  # initial / reference value passed to eta_func
     jt_prev = -1

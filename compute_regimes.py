@@ -182,9 +182,6 @@ def classify_regimes(features: pd.DataFrame, thresholds: dict) -> pd.Series:
 
     in_range  = (g >= t["in_range_low"]) & (g <= t["in_range_high"])
     near_hypo = g < t["hypo_thresh"]
-    hyper     = g > t["hyper_thresh"]
-    low_slope = s.abs() < t["slope_rise_thresh"]
-    low_var   = var < t["var_thresh"]
 
     # --- Recovery: glucose was outside range but is now moving back toward it ---
     # Rising from hypo side (glucose < in_range_low but slope > 0)

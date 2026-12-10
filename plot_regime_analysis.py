@@ -227,7 +227,6 @@ def plot_figure4_radar(agg_ceg_path, out_dir, tag):
     hbml_vals += hbml_vals[:1]
     expert_vals += expert_vals[:1]
     angles += angles[:1]
-    labels = regimes_present + [regimes_present[0]] # For x-ticks
 
     fig, ax = plt.subplots(figsize=(7, 7), subplot_kw=dict(polar=True))
     

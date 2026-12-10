@@ -40,6 +40,7 @@ from scipy.stats import bootstrap, norm, shapiro, ttest_1samp, ttest_rel, wilcox
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 from ExpMethods import paths  # noqa: E402
+from ExpMethods.common import tex_p as common_tex_p  # noqa: E402
 TABLES_DIR = paths.TABLES_DIR
 
 DATASETS = ["weinstock", "cgmacros"]
@@ -213,20 +214,9 @@ def boot_ci(d, stat, n_boot, seed=Seeds.BOOTSTRAP):
     return np.nan, np.nan, "none"
 
 
-def fmt_p(p):
-    if pd.isna(p):
-        return "N/A"
-    return f"{p:.2e}" if p < 0.001 else f"{p:.4f}"
-
-
 def tex_p(p):
-    """p-value for LaTeX text and tables: 0.0123 or $1.2\\times10^{-5}$."""
-    if pd.isna(p):
-        return "N/A"
-    if p >= 0.001:
-        return f"{p:.3f}"
-    m, e = f"{p:.1e}".split("e")
-    return f"${m}\\times10^{{{int(e)}}}$"
+    """p-value for LaTeX text and tables (ExpMethods.common.tex_p; missing values print as N/A)."""
+    return common_tex_p(p, nan_str="N/A")
 
 
 def paired_stats(ex, hb, n_boot=10000, compute_extras=True):
