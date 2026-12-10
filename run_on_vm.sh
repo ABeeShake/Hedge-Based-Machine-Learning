@@ -5,7 +5,7 @@
 #     bash run_on_vm.sh            # everything
 #     bash run_on_vm.sh --no-push  # do not commit/push the overleaf folder
 #
-# Prerequisite: the engine-v2 simulations are finished (see RUN_V2.md):
+# Prerequisite: the engine-v2 simulations are finished:
 #     python3 run_simulation_chunk.py --list_conditions   -> every condition DONE
 # Order matters: every table must exist before generate_results_macros.py reads it.
 #  0. engine checks (tests/test_engine.py), completeness check, 5-minute grid summary (analyze_segments.py)
@@ -32,7 +32,7 @@ echo "== 0 engine checks =="
 "${PY}" tests/test_engine.py
 if "${PY}" run_simulation_chunk.py --list_conditions | grep -q "PENDING\|IN PROGRESS"; then
     "${PY}" run_simulation_chunk.py --list_conditions | tail -30
-    echo "Some conditions are not finished with the current engine; finish the simulations first (RUN_V2.md)." >&2
+    echo "Some conditions are not finished with the current engine; finish the simulations." >&2
     exit 1
 fi
 
