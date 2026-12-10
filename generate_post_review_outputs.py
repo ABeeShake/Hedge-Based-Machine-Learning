@@ -24,6 +24,7 @@ rmse_participant.csv files and overleaf/tables/rmse_participant.csv. Writes:
 Usage: python3 generate_post_review_outputs.py [--root .] [--out-root .]
 """
 import argparse
+import glob
 import os
 
 import numpy as np
@@ -247,7 +248,6 @@ def main():
         sections_8_11(R, tdir, M)
     if os.path.exists(os.path.join(pr, "s10_prov_summary.csv")):
         section_10_provenance(R, tdir, M)
-    M.write(os.path.join(O, "overleaf", "sections", "post_review_macros.tex"))
 
     # ------------------------------------------------------------------ tables
     rows = []
@@ -546,6 +546,13 @@ def main():
           "exceeds the preregistered 0.65/day ceiling at $\\theta = 70$~mg/dL (0.77/day) and rises monotonically to "
           "2.63/day at 90~mg/dL, no admissible threshold existed and DevRef is shown at 70~mg/dL descriptively.",
           "tab:pr_devref_curve")
+
+    # Macros are written last, after the tables, so that macros used by the new tables are kept; only macros that
+    # the manuscript or its tables refer to are written.
+    ov = os.path.join(O, "overleaf")
+    scan = [os.path.join(ov, "sections", f) for f in ("introduction.tex", "results.tex", "discussion.tex", "methods.tex", "supplement.tex")]
+    scan += [os.path.join(ov, "main.tex")] + sorted(glob.glob(os.path.join(ov, "tables", "*.tex")))
+    M.write(os.path.join(ov, "sections", "post_review_macros.tex"), only=cm.referenced_macros(scan, M._items))
 
     # ------------------------------------------------------------------ figure
     if a.no_figure:

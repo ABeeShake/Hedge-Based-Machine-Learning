@@ -8,6 +8,7 @@ Dependency-light: stdlib + NumPy + pandas only (no torch or matplotlib at import
 import csv
 import math
 import os
+import re
 
 import numpy as np
 import pandas as pd
@@ -310,6 +311,25 @@ def write_latex_table(path, spec, headers, rows, caption, label,
         f.write("\n".join(out) + "\n")
 
 
+def referenced_macros(tex_paths, defs: dict) -> set:
+    """Names in ``defs`` that the given .tex files use (``\\Name``, comments ignored), plus, transitively, the
+    macros their definitions refer to. Used to write only the macros the manuscript needs."""
+    ref = re.compile(r"\\([A-Za-z]+)")
+    queue = []
+    for path in tex_paths:
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                body = "\n".join(ln for ln in fh.read().splitlines() if not ln.lstrip().startswith("%"))
+            queue += [n for n in ref.findall(body) if n in defs]
+    needed = set()
+    while queue:
+        n = queue.pop()
+        if n not in needed:
+            needed.add(n)
+            queue += [m for m in ref.findall(str(defs[n])) if m in defs]
+    return needed
+
+
 class MacroRegistry:
     """Ordered LaTeX \\newcommand registry for auto-generated manuscript macros."""
 
@@ -324,9 +344,10 @@ class MacroRegistry:
     def __len__(self):
         return len(self._items)
 
-    def write(self, path: str) -> None:
-        """Write every macro as ``\\newcommand`` lines under the header comment."""
+    def write(self, path: str, only: set | None = None) -> None:
+        """Write macros as ``\\newcommand`` lines under the header comment (only those in ``only`` if given)."""
         with open(path, "w") as f:
             f.write(f"{self._header}\n")
             for k, v in self._items.items():
-                f.write(f"\\newcommand{{\\{k}}}{{{v}}}\n")
+                if only is None or k in only:
+                    f.write(f"\\newcommand{{\\{k}}}{{{v}}}\n")

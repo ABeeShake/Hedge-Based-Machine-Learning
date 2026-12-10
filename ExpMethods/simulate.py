@@ -11,7 +11,6 @@ The forecasting engine itself lives in ``fast_engine/``.
 import numpy as np
 
 import ExpMethods.utils as utils
-from ExpMethods.globals import GlobalValues
 
 
 def get_online_losses(forecasts, targets, **kwargs):
@@ -1193,12 +1192,8 @@ def get_weighted_forecasts_advanced(forecasts, losses, methods, **kwargs):
 
 
 class DefaultSimulationParams:
-    
-    def sim_params(**kwargs): 
-        return GlobalValues.sim_params | kwargs
+    """Default settings of the v1 aggregators used by process_results.py."""
 
-    def trainer_params(**kwargs): 
-        return GlobalValues.trainer_params | kwargs
-    
+    @staticmethod
     def exp_params(**kwargs):
-        return GlobalValues.exp_params | kwargs
+        return {"start": 20, "eta": 10} | kwargs

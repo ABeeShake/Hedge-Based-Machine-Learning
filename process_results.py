@@ -65,8 +65,9 @@ def get_args():
         prog="Process Results",
         description="Unified script to process forecasts, generate losses, regrets, RMSE, CEG, and plots."
     )
-    for flag, settings in GlobalValues.command_line_args.items():
-        parser.add_argument(flag, **settings)
+    parser.add_argument("--data_dir", type=str, default="")
+    parser.add_argument("--output_dir", type=str, default="")
+    parser.add_argument("--debug", action="store_true")
     
     # fix_outputs args
     parser.add_argument("--omit_ids", nargs="*", type=str, default=[])
