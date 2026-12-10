@@ -46,7 +46,6 @@ def simplex_ls(F, y, n_iter=20000, tol=1e-12):
 def test_fit_devmix():
     from post_review_devmix import fit_devmix
     rng = np.random.default_rng(0)
-    w_true = np.array([0.5, 0.3, 0.2, 0, 0, 0, 0])
     parts = []
     for n in (300, 3000, 800):                       # unequal lengths
         y = rng.normal(140, 40, n)

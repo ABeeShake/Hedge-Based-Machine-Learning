@@ -6,6 +6,7 @@ CSV I/O, and LaTeX table/macro generation across all analysis and post-review sc
 Dependency-light: stdlib + NumPy + pandas only (no torch or matplotlib at import time).
 """
 import csv
+import math
 import os
 
 import numpy as np
@@ -237,21 +238,39 @@ def find_hypo_episodes(y, true_thresh=70.0, min_ep_slots=3, min_gap_slots=6, joi
 
 
 # ----------------------------------------------------------------------------- LaTeX & macro helpers
-def tex_p(p, nan_str="---"):
-    """Format a p-value for LaTeX tables."""
+def tex_p(p, nan_str="---", ensuremath=False):
+    """Format a p-value for LaTeX: three decimals from 0.001 up, else ``$m\\times10^{e}$``.
+
+    The standard p-value format of this project. ``ensuremath=True`` writes the small-p form as
+    ``\\ensuremath{...}`` instead of ``$...$`` so it is safe inside math mode (needed for macros).
+    ``nan_str`` is returned for None or NaN.
+    """
     if p is None or p != p:
         return nan_str
     if p >= 0.001:
         return f"{p:.3f}"
     m, e = f"{p:.1e}".split("e")
-    return f"${m}\\times10^{{{int(e)}}}$"
+    body = f"{m}\\times10^{{{int(e)}}}"
+    return f"\\ensuremath{{{body}}}" if ensuremath else f"${body}$"
 
 
-def fmt_p_boot(p):
-    """Format a bootstrap p-value with a 10^-4 floor."""
-    if p is None or p != p:
+def fmt_p_floor(x):
+    """p-value with a 10^-4 floor (``$<10^{-4}$``), else three decimals; ``---`` if missing or non-finite."""
+    if x is None or not math.isfinite(float(x)):
         return "---"
-    return "$<10^{-4}$" if p < 1e-4 else (f"{p:.4f}" if p < 0.01 else f"{p:.3f}")
+    x = float(x)
+    return "$<10^{-4}$" if x <= 1.001e-4 else f"{x:.3f}"
+
+
+def fmt_p_sci(p):
+    """p-value for the baseline tables: three decimals, or ``\\ensuremath{m\\times 10^{e}}`` below 0.001; ``---`` if missing."""
+    if p is None or pd.isna(p):
+        return "---"
+    p = float(p)
+    if p < 1e-3:
+        base, exp = f"{p:.1e}".split("e")
+        return f"\\ensuremath{{{base}\\times 10^{{{int(exp)}}}}}"
+    return f"{p:.3f}"
 
 
 def bold_tex_p(s):

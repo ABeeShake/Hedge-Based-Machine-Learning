@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402
 from ExpMethods import paths  # noqa: E402
-from ExpMethods.common import tex_p  # noqa: E402
+from ExpMethods.common import fmt_p_floor, fmt_p_sci, tex_p  # noqa: E402
 from ExpMethods.globals import Seeds  # noqa: E402
 
 
@@ -128,6 +128,14 @@ def test_tex_p_format():
     assert tex_p(0.0456) == "0.046"
     assert tex_p(float("nan")) == "---" and tex_p(None, nan_str="n/a") == "n/a"
     assert tex_p(2.5e-5).startswith("$2.5\\times10^{-5}")
+    assert tex_p(2.5e-5, ensuremath=True) == "\\ensuremath{2.5\\times10^{-5}}"   # safe inside math mode
+    assert tex_p(0.00118) == "0.001"
+
+
+def test_other_p_formats():
+    assert fmt_p_floor(0.0456) == "0.046" and fmt_p_floor(5e-5) == "$<10^{-4}$" and fmt_p_floor(None) == "---"
+    assert fmt_p_sci(0.0456) == "0.046" and fmt_p_sci(float("nan")) == "---"
+    assert fmt_p_sci(2.5e-5) == "\\ensuremath{2.5\\times 10^{-5}}"
 
 
 def test_paths_and_seeds():

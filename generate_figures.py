@@ -287,8 +287,6 @@ if __name__ == "__main__":
 
     def format_rmse(group):
         min_val = group[_stat_col].min()
-        expert_group = group[group["model"] != "HBML"]
-        min_expert = expert_group[_stat_col].min() if not expert_group.empty else np.nan
 
         def format_cell(row):
             val = f"{row[_stat_col]:.2f}"

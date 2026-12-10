@@ -5,10 +5,11 @@ extend-exclude = ["archive", "hedge-env", "overleaf", "Outputs"]
 
 [tool.ruff.lint]
 # Correctness-oriented rules only: unused imports, f-strings without placeholders, redefinitions and undefined names.
-# (F841 unused local variables are not enforced yet: 20 existing cases are left for review.)
-select = ["F401", "F541", "F811", "F821"]
+select = ["F401", "F541", "F811", "F821", "F841"]
 
 [tool.ruff.lint.per-file-ignores]
+# The simulation result is intentionally not used; run_cohort writes the forecasts to disk.
+"run_simulation_chunk.py" = ["F841"]
 # Legacy v1 code path, to be retired (see the refactor plan); it has known undefined names and star imports.
 "ExpMethods/utils.py" = ["F403", "F405", "F821"]
 "ExpMethods/visualizations.py" = ["F403", "F405", "F821"]

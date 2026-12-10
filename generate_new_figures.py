@@ -465,8 +465,6 @@ def build_t1d_replication_fig():
             pts_ns.append(f"({m:.4f},{y})")
     seps = "\n".join(rf"\draw[black!20, line width=0.4pt] (axis cs:-1.35,{y + 0.5}) -- (axis cs:1.65,{y + 0.5});"
                      for y in (4, 8))
-    n_eq = sum(1 for r in read_csv("external_results/pooled_t1d/pooled_statistical_tests.csv") if r["verdict"] == "equivalent")
-    n_cfg = len(read_csv("external_results/pooled_t1d/pooled_statistical_tests.csv"))
 
     # (b) matched-FAR differences at 0.65 false alerts / scored day
     far_ref = 0.65
