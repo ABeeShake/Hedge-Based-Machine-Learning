@@ -15,6 +15,6 @@ PY=./hedge-env/bin/python3; [ -x "$PY" ] || PY=python3
 DATASETS=(weinstock weinstock weinstock cgmacros cgmacros cgmacros)
 SEEDS=(0 1 2 0 1 2)
 i=${SLURM_ARRAY_TASK_ID}
-"$PY" -m analysis.secondary_seed_stability --stage simulate --dataset "${DATASETS[$i]}" \
+"$PY" -m analysis.secondary seed_stability --stage simulate --dataset "${DATASETS[$i]}" \
     --seeds "${SEEDS[$i]}" --n_workers "$SLURM_CPUS_PER_TASK"
 

@@ -85,9 +85,9 @@ fi
 echo "== 7 timings, secondary analyses, and runtime environment =="
 "${PY}" -m analysis.summarize_engine_timings
 "${PY}" -m analysis.record_runtime_env    # package versions + CPU/GPU/RAM -> runtime_env.csv -> \EnvHardware
-[ -d Outputs/secondary/population ] && "${PY}" -m analysis.secondary_population_models --stage evaluate || echo "(no population-model outputs yet)"
-[ -d Outputs/secondary/cadence ] && "${PY}" -m analysis.secondary_retrain_cadence --stage evaluate || echo "(no refit-cadence outputs yet)"
-[ -d Outputs/secondary/seeds ] && "${PY}" -m analysis.secondary_seed_stability --stage evaluate || echo "(no seed-stability outputs yet)"
+[ -d Outputs/secondary/population ] && "${PY}" -m analysis.secondary population_models --stage evaluate || echo "(no population-model outputs yet)"
+[ -d Outputs/secondary/cadence ] && "${PY}" -m analysis.secondary retrain_cadence --stage evaluate || echo "(no refit-cadence outputs yet)"
+[ -d Outputs/secondary/seeds ] && "${PY}" -m analysis.secondary seed_stability --stage evaluate || echo "(no seed-stability outputs yet)"
 
 "${PY}" -m manuscript.plot_main_figures   # main-text figures replacing the dense results tables
 

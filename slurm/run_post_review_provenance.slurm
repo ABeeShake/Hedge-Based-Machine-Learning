@@ -48,7 +48,7 @@ for c in $COHORTS; do
     fi
     echo "source $c: $SRC sha256 $( [ -f "$SRC" ] && sha256sum "$SRC" | cut -d' ' -f1 || echo directory)" | tee -a "$OUT/RUN_PROV.txt"
     echo "=== $c ($(date)) ==="
-    "$PY" -m analysis.post_review_provenance --cohort "$c" --source "$SRC" --out "$OUT"
+    "$PY" -m analysis.post_review provenance --cohort "$c" --source "$SRC" --out "$OUT"
     for f in "s10_prov_readings_$c" "s10_prov_targets_$c" "s10_prov_alignment_$c" "s10_prov_participant_$c" s10_prov_rescore s10_prov_summary; do
         [ -s "$OUT/$f.csv" ] || { echo "ERROR: $OUT/$f.csv was not written." >&2; exit 1; }
     done

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/post_review_provenance.py -- reconcile the MetaboNet releases with the original source files and
+"""analysis/post_review/provenance.py -- reconcile the MetaboNet releases with the original source files and
 check horizon alignment (post-review plan Sections 10.1-10.2).
 
 Plan: analysis_plans/post_review_analysis_plan_2026-11-28.md (OSF preregistration
@@ -56,9 +56,9 @@ Outputs (external_results/post_review/):
   s10_prov_alignment_<cohort>.csv   horizon alignment
   s10_prov_summary.csv              one row per reconciled cohort, with the 5% flag
 Usage:
-  python3 -m analysis.post_review_provenance --cohort azt1d --source azt1d/AZT1D.zip
-  python3 -m analysis.post_review_provenance --cohort brist1d --source brist1d/BrisT1D.zip
-  python3 -m analysis.post_review_provenance --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip
+  python3 -m analysis.post_review provenance --cohort azt1d --source azt1d/AZT1D.zip
+  python3 -m analysis.post_review provenance --cohort brist1d --source brist1d/BrisT1D.zip
+  python3 -m analysis.post_review provenance --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip
   # For password-protected OhioT1DM zip archives, set OHIOT1DM_ZIP_PASSWORD (or pass --zip-password / --zip-password-file).
 """
 import argparse
@@ -72,7 +72,7 @@ import zipfile
 
 import numpy as np
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
 
 WINDOW_S = 150
@@ -367,7 +367,7 @@ def pooled_rows(out_dir, n_boot):
     replication cohorts are reconciled."""
     from analysis import calculate_statistics as cstat
     from analysis import pool_external_cohorts as pec
-    from analysis import post_review_comparisons as prc
+    from analysis.post_review import comparisons as prc
     import pandas as pd
     done = {ds: pd.read_csv(os.path.join(out_dir, f"s10_prov_participant_{ds}.csv"), dtype={"horizon": str, "context": str, "id": str})
             for ds in REPLICATION if os.path.exists(os.path.join(out_dir, f"s10_prov_participant_{ds}.csv"))}
@@ -436,7 +436,7 @@ def main():
 
     from analysis import calculate_statistics as cstat
     from analysis import pool_external_cohorts as pec
-    from analysis import post_review_comparisons as prc
+    from analysis.post_review import comparisons as prc
     from ExpMethods import aggregators as agg
     from ExpMethods import evaluation as ev
     from ExpMethods.globals import GlobalValues as G

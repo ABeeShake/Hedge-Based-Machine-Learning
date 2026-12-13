@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/post_review_windows_gaps.py -- elapsed-time windows, short-record truncation, long gaps and a
+"""analysis/post_review/windows_gaps.py -- elapsed-time windows, short-record truncation, long gaps and a
 weight-reset variant (post-review plan Sections 8 and 9; exploratory).
 
 Plan: analysis_plans/post_review_analysis_plan_2026-11-28.md (OSF preregistration
@@ -38,7 +38,7 @@ Reset variant: HBML-SFH-Sqrt rerun with weights and cumulative losses reset to u
 
 Outputs (external_results/post_review/): s8_windows.csv, s8_truncation.csv, s9_gap_rmse.csv,
 s9_reset_variant.csv, s9_gap_counts.csv
-Usage: python3 -m analysis.post_review_windows_gaps
+Usage: python3 -m analysis.post_review windows_gaps
 """
 import argparse
 import csv
@@ -47,7 +47,7 @@ import sys
 
 import numpy as np
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
 
 COHORTS = ["weinstock", "cgmacros", "hall", "dubosson", "azt1d", "ohiot1dm", "brist1d"]

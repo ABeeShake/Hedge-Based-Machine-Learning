@@ -22,7 +22,7 @@ Usage
     python tools/baseline_check.py [--overleaf overleaf] [--quick] [--keep]
     python tools/baseline_check.py --update      # freeze the current manuscript state as the baseline
 
---quick skips analysis/post_review_coverage.py (about a minute). Exit status 0 = identical, 1 = differences found,
+--quick skips analysis/post_review/coverage.py (about a minute). Exit status 0 = identical, 1 = differences found,
 2 = could not run (missing inputs).
 """
 
@@ -49,8 +49,8 @@ COHORT_MANIFESTS = ["hall", "dubosson", "azt1d", "ohiot1dm", "brist1d", "brist1d
 ANALYSIS_STEPS = [
     ["analysis/calculate_statistics.py"],
     ["analysis/pool_external_cohorts.py", "--cohorts", "azt1d,ohiot1dm,brist1d"],
-    ["analysis/post_review_comparisons.py", "--n-boot", "10000", "--out", "external_results/post_review"],
-    ["analysis/post_review_coverage.py", "--out", "external_results/post_review"],
+    ["analysis/post_review/comparisons.py", "--n-boot", "10000", "--out", "external_results/post_review"],
+    ["analysis/post_review/coverage.py", "--out", "external_results/post_review"],
 ]
 MANUSCRIPT_STEPS = [
     ["manuscript/generate_results_macros.py"],
@@ -221,7 +221,7 @@ def main():
         "brist1d_15min (flat, or in <cohort>/ subfolders). Default: $HBML_MANIFEST_DIR, then "
         "<repo>/<cohort>/ and ~/Documents/HedgeProject_Archive/manifests",
     )
-    ap.add_argument("--quick", action="store_true", help="skip analysis/post_review_coverage.py")
+    ap.add_argument("--quick", action="store_true", help="skip analysis/post_review/coverage.py")
     ap.add_argument("--keep", action="store_true", help="keep the scratch directory")
     a = ap.parse_args()
     ovl = os.path.abspath(a.overleaf)
@@ -297,7 +297,7 @@ def main():
         copy_tree(work, pristine)
         before = snapshot_csvs(work)
 
-        steps = [s for s in ANALYSIS_STEPS if not (a.quick and s[0] == "analysis/post_review_coverage.py")]
+        steps = [s for s in ANALYSIS_STEPS if not (a.quick and s[0] == "analysis/post_review/coverage.py")]
         run_steps(work, steps, "analysis")
         run_steps(work, MANUSCRIPT_STEPS, "manuscript")
 

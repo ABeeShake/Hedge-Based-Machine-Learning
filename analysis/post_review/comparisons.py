@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/post_review_comparisons.py -- post-review RMSE comparisons (plan Sections 1-6.1).
+"""analysis/post_review/comparisons.py -- post-review RMSE comparisons (plan Sections 1-6.1).
 
 Implements analysis_plans/post_review_analysis_plan_2026-11-28.md (OSF preregistration submitted
 29 Nov 2026):
@@ -7,7 +7,7 @@ Implements analysis_plans/post_review_analysis_plan_2026-11-28.md (OSF preregist
   Section 1   Uniform, FTL and each of the seven experts against HBML in AZT1D, OhioT1DM, BrisT1D
               and pooled (12 configurations each).
   Section 2   DevMix against HBML in the external cohorts, plus the prespecified abstract wording
-              rule (needs devmix_participant.csv from analysis/post_review_devmix.py).
+              rule (needs devmix_participant.csv from analysis/post_review/devmix.py).
   Section 3   DevRef (development-selected expert) against HBML, with BCa CI and bootstrap TOST.
   Section 4a  Re-selection bootstrap for the hindsight-best comparison.
   Section 4b  Simultaneous (max-|t| bootstrap) intervals against all seven experts.
@@ -37,7 +37,7 @@ Outputs (default external_results/post_review/): s1_..., s2_..., s3_..., s4a_...
 s6_... CSV files, one per section.
 
 Usage:
-  python3 -m analysis.post_review_comparisons [--n-boot 10000] [--out DIR]
+  python3 -m analysis.post_review comparisons [--n-boot 10000] [--out DIR]
 """
 import argparse
 import csv
@@ -48,7 +48,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
 from analysis import calculate_statistics as cstat  # noqa: E402
 from ExpMethods.globals import Seeds  # noqa: E402

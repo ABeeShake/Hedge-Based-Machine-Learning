@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/post_review_coverage.py -- coverage of bootstrap intervals at the study's sample sizes.
+"""analysis/post_review/coverage.py -- coverage of bootstrap intervals at the study's sample sizes.
 
 Post-review analysis plan (analysis_plans/post_review_analysis_plan_2026-11-28.md, OSF
 preregistration submitted 29 Nov 2026), Section 6.2.
@@ -20,7 +20,7 @@ If the sample size of a population differs from its nominal N (for example after
 rule), the observed size is used and reported.
 
 Output: external_results/post_review/s6_coverage_simulation.csv (+ s6_coverage_headline.csv)
-Usage:  python3 -m analysis.post_review_coverage [--n-sim 2000] [--n-boot 2000]
+Usage:  python3 -m analysis.post_review coverage [--n-sim 2000] [--n-boot 2000]
 """
 import argparse
 import csv
@@ -31,9 +31,9 @@ import warnings
 import numpy as np
 from scipy.stats import bootstrap
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
-from analysis import post_review_comparisons as prc  # noqa: E402
+from analysis.post_review import comparisons as prc  # noqa: E402
 from ExpMethods.globals import Seeds  # noqa: E402
 
 SEED = Seeds.COVERAGE

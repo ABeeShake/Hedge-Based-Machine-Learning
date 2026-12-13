@@ -13,8 +13,8 @@
 #
 #   1. checks inputs (full-history forecasts for all cohorts, devmix_weights.csv, BrisT1D.parquet)
 #   2. synthetic-data checks
-#   3. analysis/post_review_windows_gaps.py   -> s8_windows, s8_truncation, s9_gap_rmse, s9_reset_variant, s9_gap_counts
-#   4. analysis/post_review_errors_cost.py    -> s10_bristol_unclipped, s10_range_errors, s10_availability,
+#   3. analysis/post_review/windows_gaps.py   -> s8_windows, s8_truncation, s9_gap_rmse, s9_reset_variant, s9_gap_counts
+#   4. analysis/post_review/errors_cost.py    -> s10_bristol_unclipped, s10_range_errors, s10_availability,
 #                                       s11_compute_cost, s11_hardware.txt
 #
 # Writes a copy of this job's stdout header to external_results/post_review/RUN_8_11.txt so the run
@@ -60,11 +60,11 @@ done; done
 echo "=== [2/4] Synthetic-data checks ($(date)) ==="
 "$PY" tests/test_post_review_synthetic.py
 
-echo "=== [3/4] analysis/post_review_windows_gaps.py ($(date)) ==="
-"$PY" -m analysis.post_review_windows_gaps --out "$OUT"
+echo "=== [3/4] analysis/post_review/windows_gaps.py ($(date)) ==="
+"$PY" -m analysis.post_review windows_gaps --out "$OUT"
 
-echo "=== [4/4] analysis/post_review_errors_cost.py ($(date)) ==="
-"$PY" -m analysis.post_review_errors_cost --out "$OUT"
+echo "=== [4/4] analysis/post_review/errors_cost.py ($(date)) ==="
+"$PY" -m analysis.post_review errors_cost --out "$OUT"
 
 for f in s8_windows s8_truncation s9_gap_rmse s9_reset_variant s9_gap_counts s10_bristol_unclipped \
          s10_range_errors s10_availability s11_compute_cost; do
