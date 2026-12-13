@@ -1,7 +1,7 @@
 """ExpMethods/utils.py — Shared utility functions for the HBML pipeline.
 
 Provides I/O helpers, array conversion utilities, and result aggregation
-routines used across ``run_simulation.py``, ``process_results.py``, and the
+routines used across ``run_simulation.py``, ``analysis/process_results.py``, and the
 post-hoc analysis scripts.
 
 Key functions

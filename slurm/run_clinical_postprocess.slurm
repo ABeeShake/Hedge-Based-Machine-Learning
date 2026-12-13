@@ -21,8 +21,8 @@ export CUDA_VISIBLE_DEVICES=""
 export FAST_ENGINE_DEVICE="cpu"
 
 echo "=== Re-analysing saved forecasts for A3 (chance baseline + threshold sweep) ==="
-"$PY" evaluate_clinical_and_weights.py --hypo-only
-"$PY" generate_results_macros.py --strict
-"$PY" check_macros.py
+"$PY" -m analysis.evaluate_clinical_and_weights --hypo-only
+"$PY" -m manuscript.generate_results_macros --strict
+"$PY" -m manuscript.check_macros
 echo "=== Finished A3 post-processing at $(date) ==="
 

@@ -20,7 +20,7 @@ export OPENBLAS_NUM_THREADS=1
 export CUDA_VISIBLE_DEVICES=""
 export FAST_ENGINE_DEVICE="cpu"
 
-"$PY" evaluate_loss_experts.py \
+"$PY" -m analysis.evaluate_loss_experts \
   --expert-loss "${EXPERT_LOSS:-huber20}" \
   --datasets "${DATASETS:-weinstock,cgmacros,hall,dubosson}" \
   --n-boot "${N_BOOT:-2000}"

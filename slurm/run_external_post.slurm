@@ -22,10 +22,10 @@ export FAST_ENGINE_DEVICE="cpu"
 
 DATASET="${DATASET:-hall}"
 echo "=== [1/2] Post-processing $DATASET conditions ==="
-"$PY" run_postprocess_chunk.py --dataset "$DATASET" --all --no_plot_ceg
+"$PY" -m simulation.run_postprocess_chunk --dataset "$DATASET" --all --no_plot_ceg
 
 echo "=== [2/2] Running self-contained external cohort report for $DATASET ==="
-"$PY" evaluate_external_cohort.py --dataset "$DATASET"
+"$PY" -m analysis.evaluate_external_cohort --dataset "$DATASET"
 
 mkdir -p "external_results/${DATASET}"
 mv Outputs/external/"${DATASET}"/* "external_results/${DATASET}/"

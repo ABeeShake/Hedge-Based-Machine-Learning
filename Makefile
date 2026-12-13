@@ -89,26 +89,26 @@ baseline-update:  ## Freeze the current manuscript macros and tables as the new 
 data: data-glucobench data-replication  ## Prepare all cohorts that have a script (Weinstock/CGMacros are placed by hand)
 
 data-glucobench:  ## Hall and Dubosson from GlucoBench raw_data.zip
-	$(PY) prepare_glucobench.py --dataset hall
-	$(PY) prepare_glucobench.py --dataset dubosson
+	$(PY) -m data_prep.prepare_glucobench --dataset hall
+	$(PY) -m data_prep.prepare_glucobench --dataset dubosson
 
 data-replication:  ## AZT1D, OhioT1DM, BrisT1D from the MetaboNet Parquet releases in the repo root
-	$(PY) prepare_parquet_cohorts.py
+	$(PY) -m data_prep.prepare_parquet_cohorts
 
 data-ohiot1dm-xml:  ## OhioT1DM from the original XML (DUA): make data-ohiot1dm-xml OHIO_XML_DIR=path
-	$(PY) prepare_ohiot1dm.py --input-dir $(OHIO_XML_DIR)
+	$(PY) -m data_prep.prepare_ohiot1dm --input-dir $(OHIO_XML_DIR)
 
 # ───────────────────────────── stage 2: simulation (VM) ─────────────────────────────
 simulate:  ## Engine v2.3 forecasts for every cohort (use slurm/ arrays on the VM; resumable)
-	for ds in $(ALL_COHORTS); do $(PY) run_simulation_chunk.py --dataset $$ds; done
+	for ds in $(ALL_COHORTS); do $(PY) -m simulation.run_simulation_chunk --dataset $$ds; done
 
 simulate-secondary:  ## Re-simulations for the seed, refit-cadence and population analyses (slurm/secondary_*.slurm)
-	$(PY) secondary_seed_stability.py --stage simulate
-	$(PY) secondary_retrain_cadence.py --stage simulate
-	$(PY) secondary_population_models.py --stage train
+	$(PY) -m analysis.secondary_seed_stability --stage simulate
+	$(PY) -m analysis.secondary_retrain_cadence --stage simulate
+	$(PY) -m analysis.secondary_population_models --stage train
 
 postprocess:  ## Re-aggregate every condition (rmse.csv, ceg.csv, Clarke PDFs)
-	$(PY) run_postprocess_chunk.py --all
+	$(PY) -m simulation.run_postprocess_chunk --all
 
 # ───────────────────────────── stage 3: analysis (needs Outputs/) ─────────────────────────────
 analysis: analysis-dev analysis-external analysis-secondary analysis-loss post-review  ## All analyses
@@ -119,93 +119,93 @@ DEV_TABLES := tab-rmse tab-statistical-tests tab-baselines tab-ega tab-clinical 
 analysis-dev: $(DEV_TABLES)  ## Development-cohort tables (Weinstock, CGMacros)
 
 tab-rmse: postprocess  ## tab:rmse_* and tab:maxae_* (rmse_pivot_*, maxae_pivot_mean, rmse_participant)
-	$(PY) generate_figures.py --rmse_only --median
-	$(PY) generate_figures.py --rmse_only
+	$(PY) -m manuscript.generate_figures --rmse_only --median
+	$(PY) -m manuscript.generate_figures --rmse_only
 
 tab-statistical-tests: tab-rmse  ## table_statistical_tests, statistical_summary.csv
-	$(PY) calculate_statistics.py
+	$(PY) -m analysis.calculate_statistics
 
 tab-baselines: tab-rmse  ## table_baselines_comparison
-	$(PY) calculate_baselines.py
+	$(PY) -m analysis.calculate_baselines
 
 tab-ega: tab-rmse  ## tab:ega (max_ceg.csv), CGMacros subgroup tables; also writes fig:weight_plot
-	$(PY) generate_figures.py
+	$(PY) -m manuscript.generate_figures
 
 tab-clinical: tab-rmse  ## table_hypoglycemia_events(_supp), hypoglycemia_matched_far, table_regime_summary; fig:hypo_sweep
-	$(PY) evaluate_clinical_and_weights.py
+	$(PY) -m analysis.evaluate_clinical_and_weights
 
 tab-grid:  ## grid_summary.csv (5-minute grid, gaps and coverage)
-	$(PY) analyze_segments.py
+	$(PY) -m analysis.analyze_segments
 
 tab-timings:  ## tab:timings (timings_summary.csv from simulation metadata)
-	$(PY) summarize_engine_timings.py
+	$(PY) -m analysis.summarize_engine_timings
 
 tab-runtime-env:  ## runtime_env.csv -- run ON THE SIMULATION MACHINE only
-	$(PY) record_runtime_env.py
+	$(PY) -m analysis.record_runtime_env
 
 tab-aggregator-ablation:  ## table_aggregator_ablation(_all) via fs_comparison/summary.csv
-	$(PY) compare_fixed_share.py --overwrite --drop-mismatched
+	$(PY) -m analysis.compare_fixed_share --overwrite --drop-mismatched
 
 tab-pool-mechanism:  ## table_pool_mechanism (leave-one-expert-out, fixed convex weights)
-	$(PY) analyze_pool_mechanism.py --datasets weinstock,cgmacros --n_boot 5000
+	$(PY) -m analysis.analyze_pool_mechanism --datasets weinstock,cgmacros --n_boot 5000
 
 tab-transported-weights:  ## table_transported_weights
-	$(PY) analyze_transported_weights.py --cohorts weinstock,cgmacros,hall,dubosson --n_boot 5000
+	$(PY) -m analysis.analyze_transported_weights --cohorts weinstock,cgmacros,hall,dubosson --n_boot 5000
 
 tab-gamma:  ## gamma_sensitivity.csv (GammaSens macros)
-	$(PY) analyze_gamma_sensitivity.py
+	$(PY) -m analysis.analyze_gamma_sensitivity
 
 tab-validation:  ## table_validation_audits inputs (validation_results/)
-	$(PY) validate_engine_outputs.py --datasets weinstock,cgmacros --n-boot 2000
+	$(PY) -m analysis.validate_engine_outputs --datasets weinstock,cgmacros --n-boot 2000
 	mkdir -p validation_results && cp -f Outputs/validation/* validation_results/
 
 tab-volatility:  ## volatility_summary.csv (Vol macros) and fig:volatility
-	$(PY) compute_volatility.py --cgmacros_dir ./cgmacros --weinstock_dir ./weinstock --output volatility_results.csv
-	$(PY) plot_and_format_volatility.py
+	$(PY) -m analysis.compute_volatility --cgmacros_dir ./cgmacros --weinstock_dir ./weinstock --output volatility_results.csv
+	$(PY) -m manuscript.plot_and_format_volatility
 
 analysis-external: tab-external tab-replication  ## External validation and T1D replication
 
 tab-external:  ## table_external_validation (Hall, Dubosson) -> external_results/<cohort>/
 	for ds in $(GLUCOBENCH); do \
-	    $(PY) run_postprocess_chunk.py --dataset $$ds --all --no_plot_ceg && \
-	    $(PY) evaluate_external_cohort.py --dataset $$ds && \
+	    $(PY) -m simulation.run_postprocess_chunk --dataset $$ds --all --no_plot_ceg && \
+	    $(PY) -m analysis.evaluate_external_cohort --dataset $$ds && \
 	    mkdir -p external_results/$$ds && cp -f Outputs/external/$$ds/* external_results/$$ds/ ; done
 
 tab-replication:  ## table_t1d_replication(_fifteen, _hypo): per cohort, then the pooled analysis
 	for ds in $(REPLICATION); do \
-	    $(PY) run_postprocess_chunk.py --dataset $$ds --all --no_plot_ceg && \
-	    $(PY) evaluate_external_cohort.py --dataset $$ds && \
+	    $(PY) -m simulation.run_postprocess_chunk --dataset $$ds --all --no_plot_ceg && \
+	    $(PY) -m analysis.evaluate_external_cohort --dataset $$ds && \
 	    mkdir -p external_results/$$ds && cp -f Outputs/external/$$ds/* external_results/$$ds/ ; done
-	$(PY) pool_external_cohorts.py --cohorts azt1d,ohiot1dm,brist1d
+	$(PY) -m analysis.pool_external_cohorts --cohorts azt1d,ohiot1dm,brist1d
 
 analysis-secondary: tab-secondary  ## Seed, refit-cadence and population-model tables
 
 tab-secondary:  ## table_seed_stability, table_retrain_cadence, table_population_comparison (+ fig:population input)
-	$(PY) secondary_seed_stability.py --stage evaluate
-	$(PY) secondary_retrain_cadence.py --stage evaluate
-	$(PY) secondary_population_models.py --stage evaluate
+	$(PY) -m analysis.secondary_seed_stability --stage evaluate
+	$(PY) -m analysis.secondary_retrain_cadence --stage evaluate
+	$(PY) -m analysis.secondary_population_models --stage evaluate
 
 analysis-loss: tab-loss-variants  ## Alternative online and expert losses
 
 tab-loss-variants:  ## table_loss_variants(_hypo) via loss_results/
-	$(PY) evaluate_loss_variants.py --datasets weinstock,cgmacros,hall,dubosson --outputs-root Outputs \
+	$(PY) -m analysis.evaluate_loss_variants --datasets weinstock,cgmacros,hall,dubosson --outputs-root Outputs \
 	    --out-dir loss_results --n-boot 2000
 	for el in asym_hypo huber20 pinball20; do \
 	    if [ -d Outputs_loss/$$el ]; then \
-	        $(PY) evaluate_loss_experts.py --expert-loss $$el --datasets weinstock,cgmacros,hall,dubosson --n-boot 2000; \
+	        $(PY) -m analysis.evaluate_loss_experts --expert-loss $$el --datasets weinstock,cgmacros,hall,dubosson --n-boot 2000; \
 	    fi; done
 
 post-review:  ## Post-review plan Sections 1-11 -> external_results/post_review/ (provenance needs source archives)
-	$(PY) post_review_devmix.py --out $(POST_REVIEW_OUT)
-	$(PY) post_review_comparisons.py --n-boot 10000 --out $(POST_REVIEW_OUT)
-	$(PY) post_review_coverage.py --out $(POST_REVIEW_OUT)
-	$(PY) post_review_detector.py --out $(POST_REVIEW_OUT) --descriptive-fallback DevRef=70
-	$(PY) post_review_windows_gaps.py --out $(POST_REVIEW_OUT)
-	$(PY) post_review_errors_cost.py --out $(POST_REVIEW_OUT)
-	[ ! -f azt1d/AZT1D.zip ] || $(PY) post_review_provenance.py --cohort azt1d --source azt1d/AZT1D.zip --out $(POST_REVIEW_OUT)
-	[ ! -f brist1d/BrisT1D.zip ] || $(PY) post_review_provenance.py --cohort brist1d --source brist1d/BrisT1D.zip --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review_devmix --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review_comparisons --n-boot 10000 --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review_coverage --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review_detector --out $(POST_REVIEW_OUT) --descriptive-fallback DevRef=70
+	$(PY) -m analysis.post_review_windows_gaps --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review_errors_cost --out $(POST_REVIEW_OUT)
+	[ ! -f azt1d/AZT1D.zip ] || $(PY) -m analysis.post_review_provenance --cohort azt1d --source azt1d/AZT1D.zip --out $(POST_REVIEW_OUT)
+	[ ! -f brist1d/BrisT1D.zip ] || $(PY) -m analysis.post_review_provenance --cohort brist1d --source brist1d/BrisT1D.zip --out $(POST_REVIEW_OUT)
 	[ ! -f ohiot1dm/OhioT1DM.zip ] || [ -z "$${OHIOT1DM_ZIP_PASSWORD:-}" ] || \
-	    $(PY) post_review_provenance.py --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip --out $(POST_REVIEW_OUT)
+	    $(PY) -m analysis.post_review_provenance --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip --out $(POST_REVIEW_OUT)
 
 # ───────────────────────────── figures ─────────────────────────────
 FIGURES := fig-volatility fig-rmse-vs-hbml fig-population fig-hypo-sweep fig-external-validation \
@@ -215,42 +215,42 @@ figures: $(FIGURES)  ## All manuscript figures
 fig-volatility: tab-volatility  ## fig:volatility (images/data/volatility_violin.pdf)
 
 fig-rmse-vs-hbml fig-paired-forest fig-population:  ## fig:rmse_vs_hbml, fig:paired_forest, fig:population (CSV only)
-	$(PY) plot_main_figures.py
+	$(PY) -m manuscript.plot_main_figures
 
 fig-hypo-sweep: tab-clinical  ## fig:hypo_sweep (images/clinical/fig_hypo_threshold_sweep.pdf)
 
 fig-external-validation fig-t1d-replication fig-mechanism-context fig-validation-robustness:  ## pgfplots figures (CSV only; needs pdflatex)
-	$(PY) generate_new_figures.py
+	$(PY) -m manuscript.generate_new_figures
 
 fig-weight-plot: tab-ega  ## fig:weight_plot (images/methods/expert_weights_plot.pdf, Weinstock participant 110)
 
 fig-ega: postprocess  ## fig:ega_weinstock, fig:ega_cgmacros (Clarke PDFs copied into images/clarke/)
-	bash copy_overleaf_images.sh
+	bash scripts/copy_overleaf_images.sh
 
 fig-regimes:  ## fig:regimes (regime classification -> analysis -> stacked-frequency figure)
-	$(PY) compute_regimes.py --cgmacros_dir ./cgmacros --weinstock_dir ./weinstock --out_dir ./Outputs/regimes
+	$(PY) -m analysis.compute_regimes --cgmacros_dir ./cgmacros --weinstock_dir ./weinstock --out_dir ./Outputs/regimes
 	for ds in $(DEV_COHORTS); do \
-	    $(PY) analyze_regimes.py --dataset $$ds --data_dir ./$$ds --regimes_dir ./Outputs/regimes/$$ds \
+	    $(PY) -m analysis.analyze_regimes --dataset $$ds --data_dir ./$$ds --regimes_dir ./Outputs/regimes/$$ds \
 	        --forecast_root ./Outputs/$$ds --horizon 0.5 --context full --out_dir ./Outputs/regime_analysis && \
-	    $(PY) plot_regime_analysis.py --results_dir ./Outputs/regime_analysis --tag $${ds}_h0.5_cfull \
+	    $(PY) -m manuscript.plot_regime_analysis --results_dir ./Outputs/regime_analysis --tag $${ds}_h0.5_cfull \
 	        --out_dir $(IMAGES)/regimes && \
 	    cp -f $(IMAGES)/regimes/fig3_stacked_freq_$${ds}_h0.5_cfull.pdf $(IMAGES)/regimes/fig3_stacked_freq_$${ds}_hhalf_cfull.pdf ; done
 
 fig-pr-ecdf:  ## fig:pr_ecdf and all post-review tables/macros (CSV only)
-	$(PY) generate_post_review_outputs.py
+	$(PY) -m manuscript.generate_post_review_outputs
 
 verify-scale-invariance:  ## Supplementary Note 9: numerical check of Proposition 1 (prints the results)
-	$(PY) verify_scale_invariance.py
+	$(PY) -m analysis.verify_scale_invariance
 
 # ───────────────────────────── stage 4: manuscript (CSV only) ─────────────────────────────
 manuscript: macros check-macros  ## Macros and LaTeX tables from the locked CSVs, then verify the manuscript
 
 macros:  ## generated_macros.tex + post_review_macros.tex and the table_*.tex they drive
-	$(PY) generate_results_macros.py
-	$(PY) generate_post_review_outputs.py --no-figure
+	$(PY) -m manuscript.generate_results_macros
+	$(PY) -m manuscript.generate_post_review_outputs --no-figure
 
 check-macros:  ## Every number in the text is a defined, generated macro
-	$(PY) check_macros.py
+	$(PY) -m manuscript.check_macros
 
 # ───────────────────────────── whole paper ─────────────────────────────
 paper: analysis figures manuscript verify-scale-invariance  ## Everything after simulation (needs Outputs/)

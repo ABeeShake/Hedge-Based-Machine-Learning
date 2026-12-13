@@ -29,24 +29,24 @@ export CUDA_VISIBLE_DEVICES=""
 export FAST_ENGINE_DEVICE="cpu"
 
 echo "=== [1/4] Validation & M2-A pool mechanism (weinstock, cgmacros) ==="
-"$PY" validate_engine_outputs.py --datasets weinstock,cgmacros --n-boot 2000
+"$PY" -m analysis.validate_engine_outputs --datasets weinstock,cgmacros --n-boot 2000
 cp -f Outputs/validation/* validation_results/
-"$PY" analyze_pool_mechanism.py --datasets weinstock,cgmacros --n_boot 5000
+"$PY" -m analysis.analyze_pool_mechanism --datasets weinstock,cgmacros --n_boot 5000
 
 echo "=== [2/4] External cohort post-processing (hall, dubosson) ==="
 for DS in hall dubosson; do
-  "$PY" evaluate_external_cohort.py --dataset "$DS"
+  "$PY" -m analysis.evaluate_external_cohort --dataset "$DS"
   mkdir -p "external_results/${DS}"
   cp -f "Outputs/external/${DS}/"* "external_results/${DS}/"
 done
 
 echo "=== [3/4] Cached alternative online loss & Mixture-EG variants ==="
-"$PY" evaluate_loss_variants.py --datasets weinstock,cgmacros,hall,dubosson --outputs-root Outputs --out-dir loss_results --n-boot 2000
+"$PY" -m analysis.evaluate_loss_variants --datasets weinstock,cgmacros,hall,dubosson --outputs-root Outputs --out-dir loss_results --n-boot 2000
 
 echo "=== [4/4] Expert-retrained alternative losses ==="
 for EL in asym_hypo huber20 pinball20; do
   if [ -d "Outputs_loss/${EL}" ]; then
-    "$PY" evaluate_loss_experts.py --expert-loss "$EL" --datasets weinstock,cgmacros,hall,dubosson --n-boot 2000
+    "$PY" -m analysis.evaluate_loss_experts --expert-loss "$EL" --datasets weinstock,cgmacros,hall,dubosson --n-boot 2000
   fi
 done
 

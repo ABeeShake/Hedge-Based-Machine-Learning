@@ -28,10 +28,10 @@ reader can enter the pipeline at any stage (see [Reproducing Results](#reproduci
 
 | Stage | Code | Reads | Writes |
 | :--- | :--- | :--- | :--- |
-| 1. Data preparation | `prepare_glucobench.py`, `prepare_parquet_cohorts.py`, `prepare_ohiot1dm.py` | raw cohort archives | `<cohort>/<id>.csv` (5-minute CGM series) |
-| 2. Simulation (cluster) | `run_simulation_chunk.py` driving `fast_engine/` (Engine v2.3, 7 experts) | `<cohort>/*.csv` | `Outputs/<cohort>/h-*/context-*/forecasts/` |
+| 1. Data preparation | `data_prep/` | raw cohort archives | `<cohort>/<id>.csv` (5-minute CGM series) |
+| 2. Simulation (cluster) | `simulation/run_simulation_chunk.py` driving `fast_engine/` (Engine v2.3, 7 experts) | `<cohort>/*.csv` | `Outputs/<cohort>/h-*/context-*/forecasts/` |
 | 3. Analysis | the analysis scripts listed below | `Outputs/` forecasts | CSVs in `overleaf/tables/`, `external_results/`, `validation_results/`, `loss_results/`, `fs_comparison/` |
-| 4. Manuscript outputs | `generate_results_macros.py`, `generate_post_review_outputs.py`, figure scripts, `check_macros.py` | the CSVs from stage 3 | LaTeX macros and tables, figures in `overleaf/` |
+| 4. Manuscript outputs | `manuscript/generate_results_macros.py`, `manuscript/generate_post_review_outputs.py`, figure scripts, `manuscript/check_macros.py` | the CSVs from stage 3 | LaTeX macros and tables, figures in `overleaf/` |
 
 The engine forecasts (`Outputs/`, about 19 GB for Weinstock and CGMacros plus the external cohorts on the
 cluster) are not part of this repository. Stage 4 and the CSV-only parts of stage 3 run from the locked CSVs
@@ -51,28 +51,34 @@ HedgeProject/
 │   ├── common.py                 #   LaTeX/macro helpers and p-value formatting (tex_p is the standard)
 │   ├── globals.py                #   locked protocol constants and every random seed (Seeds)
 │   ├── paths.py                  #   all file locations; HBML_OVERLEAF_DIR overrides the manuscript path
-│   └── simulate.py, utils.py, visualizations.py   # v1 post-processing code still used by process_results.py
-├── prepare_*.py                  # Stage 1: data preparation
-├── run_simulation_chunk.py       # Stage 2: simulation (CLI and SLURM array modes)
-├── run_postprocess_chunk.py      # Stage 3: per-condition post-processing
-├── process_results.py, generate_figures.py   # Stage 3: aggregation, RMSE/CEG tables, subgroup tables and figures
-├── calculate_statistics.py, calculate_baselines.py, compare_fixed_share.py, pool_external_cohorts.py,
-│   evaluate_*.py, analyze_*.py, compute_*.py, secondary_*.py, post_review_*.py, verify_scale_invariance.py,
-│   summarize_engine_timings.py, record_runtime_env.py, validate_engine_outputs.py   # Stage 3: analyses
-├── generate_results_macros.py, generate_post_review_outputs.py, check_macros.py   # Stage 4: macros and tables
-├── plot_*.py, generate_new_figures.py, plot_and_format_volatility.py             # Stage 4: figures
+│   └── simulate.py, utils.py, visualizations.py   # v1 post-processing code still used by analysis/process_results.py
+├── data_prep/                    # Stage 1: prepare_glucobench.py, prepare_parquet_cohorts.py, prepare_ohiot1dm.py
+├── simulation/                   # Stage 2-3: run_simulation_chunk.py (CLI and SLURM array modes), run_postprocess_chunk.py
+├── analysis/                     # Stage 3: aggregation (process_results.py), statistics, baselines, evaluate_*, analyze_*,
+│                                 #   compute_*, secondary_*, post_review_*, validation and timing scripts
+├── manuscript/                   # Stage 4: generate_results_macros.py, generate_post_review_outputs.py, check_macros.py,
+│                                 #   generate_figures.py and the other figure scripts
 ├── tests/                        # test_core.py, test_engine.py, test_post_review_synthetic.py (synthetic data)
 ├── tools/                        # baseline_check.py (`make check`), parquet_pure.py, inspect_source_zips.py
 ├── baseline/                     # frozen manuscript fingerprints and the cluster `pip freeze` the lock is based on
 ├── analysis_plans/               # replication plan, post-review plan, OSF manifest
 ├── external_results/, validation_results/, loss_results/, fs_comparison/   # locked result CSVs and run records
 ├── slurm/                        # SLURM jobs (`submit_grid.sh` is the entry point for the simulations)
-├── run_on_vm.sh, reproduce.sh    # cluster post-processing driver; wrapper around the Makefile
-├── sync_to_vm.sh, export_from_vm.sh, setup_vm_env.sh, copy_overleaf_images.sh   # local <-> cluster helpers
+├── run_on_vm.sh                  # cluster post-processing driver (needs Outputs/)
+├── scripts/                      # reproduce.sh (wrapper around the Makefile); sync_to_vm.sh, export_from_vm.sh,
+│                                 #   setup_vm_env.sh, copy_overleaf_images.sh (local <-> cluster helpers)
 ├── Makefile                      # one target per figure and table, plus test, lint, check, paper, all
 ├── requirements.txt, requirements.lock, requirements-dev.txt, pyproject.toml, .python-version
 └── overleaf/                     # the manuscript repository (separate git repo, checked out here)
 ```
+
+---
+
+**Running scripts.** Every script is a module of one of the four stage packages (`data_prep`, `simulation`,
+`analysis`, `manuscript`) and is run from the repository root as `python -m <package>.<script>`, for example
+`python -m analysis.calculate_statistics`. The Makefile, `run_on_vm.sh` and the SLURM jobs already do this.
+The documents in `analysis_plans/` are frozen as registered and name the scripts by their former root-level
+paths (`calculate_statistics.py` is now `analysis/calculate_statistics.py`, and so on); git history follows the moves.
 
 ---
 
@@ -102,7 +108,7 @@ git because the repository is public and OhioT1DM is under a data use agreement;
 - **Weinstock 2016** (Jaeb Center / GlucoBench): place per-participant CSVs (`Libre.GL`) in `./weinstock/`.
 - **CGMacros** ([PhysioNet](https://physionet.org/content/cgmacros/1.0.0/), `Dexcom.GL`): place per-participant CSVs in `./cgmacros/`.
 - **Hall 2018 & Dubosson D1NAMO** (GlucoBench): place converted CSVs in `./hall/` and `./dubosson/`.
-- **AZT1D, OhioT1DM, BrisT1D** ([MetaboNet](https://metabo-net.org/data)): convert Parquet releases with `python3 prepare_parquet_cohorts.py`. For Section 10.1–10.2 provenance checks, place original archives at `azt1d/AZT1D.zip` ([Mendeley Data](https://doi.org/10.17632/gk9m674wcx.1)), `ohiot1dm/OhioT1DM.zip` (Ohio University under DUA; pass the archive password via `OHIOT1DM_ZIP_PASSWORD` or `--zip-password-file`), and `brist1d/BrisT1D.zip` ([data.bris](https://data.bris.ac.uk/data/dataset/33z5jc8fa6tob21ptrugzqog08)).
+- **AZT1D, OhioT1DM, BrisT1D** ([MetaboNet](https://metabo-net.org/data)): convert Parquet releases with `python3 -m data_prep.prepare_parquet_cohorts`. For Section 10.1–10.2 provenance checks, place original archives at `azt1d/AZT1D.zip` ([Mendeley Data](https://doi.org/10.17632/gk9m674wcx.1)), `ohiot1dm/OhioT1DM.zip` (Ohio University under DUA; pass the archive password via `OHIOT1DM_ZIP_PASSWORD` or `--zip-password-file`), and `brist1d/BrisT1D.zip` ([data.bris](https://data.bris.ac.uk/data/dataset/33z5jc8fa6tob21ptrugzqog08)).
 
 ---
 
@@ -131,7 +137,7 @@ All steps run through the `Makefile`; `make help` lists one target per manuscrip
 | :--- | :--- | :--- | :--- |
 | `make test` | nothing | engine and post-review unit tests (synthetic data) | ~30 s |
 | `make check` | locked CSVs in this repo, `overleaf/`, cohort `*_manifest.csv` files (kept out of git; pass `--manifests-dir` or set `HBML_MANIFEST_DIR`, default `~/Documents/HedgeProject_Archive/manifests`) | re-runs the CSV-only analyses and all macros/tables in a scratch copy and compares them with `baseline/manuscript_baseline.json` | ~1.5 min |
-| `make manuscript` | locked CSVs, plus the cohort manifests copied into `<cohort>/<cohort>_manifest.csv` (git-ignored; without them the sample-size and span macros are missing) | `generated_macros.tex`, `post_review_macros.tex`, LaTeX tables, then `check_macros.py` | seconds |
+| `make manuscript` | locked CSVs, plus the cohort manifests copied into `<cohort>/<cohort>_manifest.csv` (git-ignored; without them the sample-size and span macros are missing) | `generated_macros.tex`, `post_review_macros.tex`, LaTeX tables, then `manuscript/check_macros.py` | seconds |
 | `make paper` | engine forecasts in `Outputs/` | every analysis, table, figure and macro | hours |
 | `make all` | raw cohort data | data preparation, Engine v2.3 simulation (about 1,000–2,000 CPU-hours; use `slurm/` on a cluster), then `make paper` | days |
 
@@ -141,7 +147,7 @@ table must be identical, and every regenerated CSV must match within a relative 
 working tree. After a deliberate change to a result, refresh the baseline with `make baseline-update` and
 commit `baseline/manuscript_baseline.json` together with the manuscript change.
 
-`bash reproduce.sh [--tables-only | --skip-sim]` is kept as a wrapper around these targets.
+`bash scripts/reproduce.sh [--tables-only | --skip-sim]` is kept as a wrapper around these targets.
 
 `make lint` runs `ruff` (config in `pyproject.toml`; `pip install -r requirements-dev.txt`).
 
@@ -149,16 +155,16 @@ All file locations are defined in `ExpMethods/paths.py`. If the manuscript repos
 
 ### Running on the cluster
 
-The simulations and everything that needs `Outputs/` ran on the UCLA cluster over SLURM. `sync_to_vm.sh`
-uploads the code and data, `setup_vm_env.sh` builds the GPU-enabled environment, and `export_from_vm.sh`
+The simulations and everything that needs `Outputs/` ran on the UCLA cluster over SLURM. `scripts/sync_to_vm.sh`
+uploads the code and data, `scripts/setup_vm_env.sh` builds the GPU-enabled environment, and `scripts/export_from_vm.sh`
 pulls tables, figures and macros back. On the cluster:
 
 ```bash
 git pull
 python3 tests/test_engine.py                       # engine checks; ends with the full-pool smoke test
-python3 analyze_segments.py                        # gaps, segments and forecast coverage (raw data only)
+python3 -m analysis.analyze_segments                        # gaps, segments and forecast coverage (raw data only)
 bash slurm/submit_grid.sh --conditions 0-23 --chunk_size 20 --throttle 4   # main simulations, 24 conditions
-python3 run_simulation_chunk.py --list_conditions  # wait until every condition is DONE
+python3 -m simulation.run_simulation_chunk --list_conditions  # wait until every condition is DONE
 
 # secondary analyses (can run alongside the main grid)
 sbatch --array=0-5 slurm/secondary_population.slurm              # within-cohort population models
@@ -172,7 +178,7 @@ bash run_on_vm.sh                                  # post-processing, tables, ma
 Before launching the full grid, time one participant to size the job:
 
 ```bash
-python3 run_simulation_chunk.py --condition_idx 23 --patient_ids 001 --n_workers 1
+python3 -m simulation.run_simulation_chunk --condition_idx 23 --patient_ids 001 --n_workers 1
 cat Outputs/weinstock/h-5hr/context-fullhr/forecasts/001_forecasts.meta.json   # fit_s_mean per expert
 ```
 
@@ -184,12 +190,12 @@ jobs (`slurm/submit_external_pipeline.sh`, `slurm/submit_ohiot1dm_pipeline.sh`, 
 
 | Script | Question | Output tables |
 | :--- | :--- | :--- |
-| `secondary_population_models.py` | How does personal HBML compare with N-HITS / XGBoost trained on other participants, and does adding them as experts help? Participant-level 5-fold (or cross-cohort) training; no participant in both train and test. | `population_comparison.csv`, `table_population_comparison.tex` |
-| `secondary_retrain_cadence.py` | Do results depend on refitting every 24 h? Refits every 6, 24 and 48 h on a fixed random subset (20 per cohort, 30-min and 5-h horizons, full history). | `retrain_cadence.csv`, `table_retrain_cadence.tex` |
-| `secondary_seed_stability.py` | How much run-to-run variation comes from stochastic training (`NODE`, `NHITS`, `XGBoost`)? Three seeds (`0, 1, 2`) on 20 participants per cohort. | `seed_stability.csv`, `table_seed_stability.tex` |
-| `evaluate_clinical_and_weights.py` | Event-level hypoglycemia (<70 mg/dL) detection, warning lead time, false alerts per day, Parkes error grid, weight concentration, `FTL`, `SFH-Sqrt` and regime summaries. | `hypoglycemia_events.csv`, `weight_diagnostics.csv`, `regime_summary_table.csv` and their `.tex` tables |
+| `analysis/secondary_population_models.py` | How does personal HBML compare with N-HITS / XGBoost trained on other participants, and does adding them as experts help? Participant-level 5-fold (or cross-cohort) training; no participant in both train and test. | `population_comparison.csv`, `table_population_comparison.tex` |
+| `analysis/secondary_retrain_cadence.py` | Do results depend on refitting every 24 h? Refits every 6, 24 and 48 h on a fixed random subset (20 per cohort, 30-min and 5-h horizons, full history). | `retrain_cadence.csv`, `table_retrain_cadence.tex` |
+| `analysis/secondary_seed_stability.py` | How much run-to-run variation comes from stochastic training (`NODE`, `NHITS`, `XGBoost`)? Three seeds (`0, 1, 2`) on 20 participants per cohort. | `seed_stability.csv`, `table_seed_stability.tex` |
+| `analysis/evaluate_clinical_and_weights.py` | Event-level hypoglycemia (<70 mg/dL) detection, warning lead time, false alerts per day, Parkes error grid, weight concentration, `FTL`, `SFH-Sqrt` and regime summaries. | `hypoglycemia_events.csv`, `weight_diagnostics.csv`, `regime_summary_table.csv` and their `.tex` tables |
 
-All write macros (`\Pop...`, `\Cadence...`, `\Seed...`, `\Hypo...`, `\Weight...`, `\Regime...`) through `generate_results_macros.py`.
+All write macros (`\Pop...`, `\Cadence...`, `\Seed...`, `\Hypo...`, `\Weight...`, `\Regime...`) through `manuscript/generate_results_macros.py`.
 
 ### Tests
 
@@ -209,8 +215,8 @@ exists, `models.chronological_val_split` returns none and the model trains on a 
 per refit are logged in the forecast metadata (`fit_windows_*`, `n_fits_without_early_stopping`).
 `ENGINE_VERSION = "2.3"`, and a forecast counts as finished only if its `<id>_forecasts.meta.json` (engine
 version, settings, per-expert timings) matches the current engine. To run the clinical and pool-mechanism
-analyses on cached v2.2 forecasts: `HBML_EVAL_ENGINE=2.2 python evaluate_clinical_and_weights.py --hypo-only` and
-`HBML_EVAL_ENGINE=2.2 python analyze_pool_mechanism.py --full-only`.
+analyses on cached v2.2 forecasts: `HBML_EVAL_ENGINE=2.2 python -m analysis.evaluate_clinical_and_weights --hypo-only` and
+`HBML_EVAL_ENGINE=2.2 python -m analysis.analyze_pool_mechanism --full-only`.
 
 **Engine v2.1 (still in force).**
 - *Burn-in and refits.* Each participant's first 288 readings (24 h) train the experts and forecasts start after
@@ -233,7 +239,7 @@ analyses on cached v2.2 forecasts: `HBML_EVAL_ENGINE=2.2 python evaluate_clinica
   (`tests/test_engine.py::test_grid_no_lookahead`). Forecast files have one row per grid slot, with 0 where no
   forecast was issued. Bridging keeps 97% of Weinstock N-HITS forecasts (requiring a whole window inside one
   segment would keep only 57-77%), and fewer than 3% of kept forecasts have an input window more than half bridged.
-  CGMacros is already a gap-free 5-minute grid. `analyze_segments.py` reports gaps, segments and coverage.
+  CGMacros is already a gap-free 5-minute grid. `analysis/analyze_segments.py` reports gaps, segments and coverage.
 
 ---
 

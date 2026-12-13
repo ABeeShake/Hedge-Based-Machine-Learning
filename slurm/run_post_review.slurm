@@ -17,10 +17,10 @@
 #   1. checks inputs: development participant table, locked per-cohort outputs, and cached
 #      Engine v2.3 forecasts for every cohort x horizon x context used by DevMix
 #   2. synthetic-data checks (tests/test_post_review_synthetic.py; no study data)
-#   3. post_review_devmix.py        -> external_results/post_review/devmix_{weights,participant}.csv
-#   4. post_review_comparisons.py   -> external_results/post_review/s1_ ... s6_ CSVs (Sections 1-6.1)
-#   5. post_review_coverage.py      -> s6_coverage_simulation.csv, s6_coverage_headline.csv (6.2)
-#   6. post_review_detector.py      -> s7_*.csv (Section 7: thresholds locked on Weinstock, then
+#   3. analysis/post_review_devmix.py        -> external_results/post_review/devmix_{weights,participant}.csv
+#   4. analysis/post_review_comparisons.py   -> external_results/post_review/s1_ ... s6_ CSVs (Sections 1-6.1)
+#   5. analysis/post_review_coverage.py      -> s6_coverage_simulation.csv, s6_coverage_headline.csv (6.2)
+#   6. analysis/post_review_detector.py      -> s7_*.csv (Section 7: thresholds locked on Weinstock, then
 #                                      applied unchanged to the external cohorts)
 #
 # Does not touch overleaf/ or any locked output. No git commit or push.
@@ -81,28 +81,28 @@ echo "All inputs present."
 echo "=== [2/6] Synthetic-data checks ($(date)) ==="
 "$PY" tests/test_post_review_synthetic.py
 
-echo "=== [3/6] post_review_devmix.py ($(date)) ==="
-"$PY" post_review_devmix.py --out "$OUT"
+echo "=== [3/6] analysis/post_review_devmix.py ($(date)) ==="
+"$PY" -m analysis.post_review_devmix --out "$OUT"
 for f in "$OUT/devmix_weights.csv" "$OUT/devmix_participant.csv"; do
     [ -s "$f" ] || { echo "ERROR: $f was not written." >&2; exit 1; }
 done
 
-echo "=== [4/6] post_review_comparisons.py ($(date)) ==="
-"$PY" post_review_comparisons.py --n-boot "$N_BOOT" --out "$OUT"
+echo "=== [4/6] analysis/post_review_comparisons.py ($(date)) ==="
+"$PY" -m analysis.post_review_comparisons --n-boot "$N_BOOT" --out "$OUT"
 for f in s1_replication_comparators s2_devmix_comparison s2_devmix_abstract_rule s3_devref_selection \
          s3_devref_comparison s4a_reselection_bootstrap s4b_simultaneous_experts s4b_simultaneous_summary \
          s5_pooled_sensitivity s6_participant_distributions; do
     [ -s "$OUT/$f.csv" ] || { echo "ERROR: $OUT/$f.csv was not written." >&2; exit 1; }
 done
 
-echo "=== [5/6] post_review_coverage.py ($(date)) ==="
-"$PY" post_review_coverage.py --out "$OUT"
+echo "=== [5/6] analysis/post_review_coverage.py ($(date)) ==="
+"$PY" -m analysis.post_review_coverage --out "$OUT"
 for f in s6_coverage_simulation s6_coverage_headline; do
     [ -s "$OUT/$f.csv" ] || { echo "ERROR: $OUT/$f.csv was not written." >&2; exit 1; }
 done
 
-echo "=== [6/6] post_review_detector.py ($(date)) ==="
-"$PY" post_review_detector.py --out "$OUT" --descriptive-fallback DevRef=70
+echo "=== [6/6] analysis/post_review_detector.py ($(date)) ==="
+"$PY" -m analysis.post_review_detector --out "$OUT" --descriptive-fallback DevRef=70
 for f in s7_threshold_curve s7_locked_thresholds s7_participant s7_cohort_metrics s7_paired_differences s7_episode_flow; do
     [ -s "$OUT/$f.csv" ] || { echo "ERROR: $OUT/$f.csv was not written." >&2; exit 1; }
 done

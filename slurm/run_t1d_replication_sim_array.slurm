@@ -28,7 +28,7 @@
 #   sbatch --dependency=afterok:$SIM slurm/run_t1d_replication_post.slurm
 #
 # The first task to start verifies the Parquet checksums, converts the engine CSVs if they are
-# missing (prepare_parquet_cohorts.py) and runs tests/test_engine.py, under a file lock; the other
+# missing (data_prep/prepare_parquet_cohorts.py) and runs tests/test_engine.py, under a file lock; the other
 # tasks wait for it. A failed checksum or test stops every task.
 # ==============================================================================
 
@@ -67,7 +67,7 @@ EOF
         READER="pandas"
         "$PY" -c "import pandas, pyarrow" 2>/dev/null || READER="pure"
         echo "Converting Parquet cohorts (reader: $READER)..."
-        "$PY" prepare_parquet_cohorts.py --reader "$READER"
+        "$PY" -m data_prep.prepare_parquet_cohorts --reader "$READER"
     fi
     marker="slurm_logs/.t1d_tests_passed_${SLURM_ARRAY_JOB_ID:-manual}"
     if [ ! -f "$marker" ]; then
@@ -82,7 +82,7 @@ offset=0
 DATASET=""
 LOCAL=""
 for ds in "${DATASETS[@]}"; do
-    n=$("$PY" run_simulation_chunk.py --dataset "$ds" --conditions 0-11 --chunk_size "$CHUNK_SIZE" --count_grid_tasks)
+    n=$("$PY" -m simulation.run_simulation_chunk --dataset "$ds" --conditions 0-11 --chunk_size "$CHUNK_SIZE" --count_grid_tasks)
     if [ "$TASK" -lt $((offset + n)) ]; then
         DATASET="$ds"
         LOCAL=$((TASK - offset))
@@ -104,7 +104,7 @@ echo "Python interpreter: $PY"
 echo "Start time:         $(date)"
 echo "=============================================================================="
 
-"$PY" run_simulation_chunk.py \
+"$PY" -m simulation.run_simulation_chunk \
     --dataset "$DATASET" \
     --conditions 0-11 \
     --chunk_size "$CHUNK_SIZE" \

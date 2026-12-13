@@ -9,9 +9,9 @@ select = ["F401", "F541", "F811", "F821", "F841"]
 
 [tool.ruff.lint.per-file-ignores]
 # The simulation result is intentionally not used; run_cohort writes the forecasts to disk.
-"run_simulation_chunk.py" = ["F841"]
+"simulation/run_simulation_chunk.py" = ["F841"]
 # Legacy v1 code path, to be retired (see the refactor plan); it has known undefined names and star imports.
 "ExpMethods/utils.py" = ["F403", "F405", "F821"]
 "ExpMethods/visualizations.py" = ["F403", "F405", "F821"]
-"process_results.py" = ["F403", "F405", "F821"]
-"generate_figures.py" = ["F403", "F405", "F821"]
+"analysis/process_results.py" = ["F403", "F405", "F821"]
+"manuscript/generate_figures.py" = ["F403", "F405", "F821"]

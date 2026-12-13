@@ -1,6 +1,6 @@
 """tools/parquet_pure.py -- Dependency-free reader for flat, Snappy- or un-compressed Parquet files.
 
-Fallback for machines without pyarrow/fastparquet (used by prepare_parquet_cohorts.py --reader pure).
+Fallback for machines without pyarrow/fastparquet (used by data_prep/prepare_parquet_cohorts.py --reader pure).
 Supports the subset of Parquet written by pandas/pyarrow for flat tables: data page v1, PLAIN and
 RLE_DICTIONARY encodings, optional (definition level 0/1) columns, physical types BOOLEAN, INT32,
 INT64, FLOAT, DOUBLE and BYTE_ARRAY (UTF-8). Anything else raises NotImplementedError.

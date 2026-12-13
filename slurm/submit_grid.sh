@@ -103,7 +103,7 @@ THROTTLE="${THROTTLE#%}"
 
 # If --list was requested, print the full table and exit
 if [ "$LIST_ONLY" = true ]; then
-    $PYTHON_BIN run_simulation_chunk.py --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --list_grid
+    $PYTHON_BIN -m simulation.run_simulation_chunk --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --list_grid
     exit 0
 fi
 
@@ -116,7 +116,7 @@ echo "Concurrency Limit:  %$THROTTLE (max $THROTTLE active tasks, $((THROTTLE * 
 echo "------------------------------------------------------------------------------"
 
 # Calculate total grid tasks via python helper
-TOTAL_TASKS=$($PYTHON_BIN run_simulation_chunk.py --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --count_grid_tasks | tr -d '\r')
+TOTAL_TASKS=$($PYTHON_BIN -m simulation.run_simulation_chunk --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --count_grid_tasks | tr -d '\r')
 
 if [ -z "$TOTAL_TASKS" ] || [ "$TOTAL_TASKS" -le 0 ]; then
     echo "[Error] No tasks found for condition spec: '$CONDITIONS'"
@@ -158,6 +158,6 @@ echo "--------------------------------------------------------------------------
 echo "Monitoring & Management:"
 echo "  Check queue:            squeue -u \$USER"
 echo "  Check active job:       squeue -j $JOB_ID"
-echo "  Check condition table:  python3 run_simulation_chunk.py --list_conditions"
+echo "  Check condition table:  python3 -m simulation.run_simulation_chunk --list_conditions"
 echo "  Cancel job array:       scancel $JOB_ID"
 echo "=============================================================================="

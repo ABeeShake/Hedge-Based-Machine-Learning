@@ -13,9 +13,9 @@
 #
 #   1. Stops if any participant forecast is missing or stale (resubmit the sim array first).
 #   2. For each of azt1d, ohiot1dm, brist1d, brist1d_15min:
-#        run_postprocess_chunk.py --all, then the locked evaluate_external_cohort.py;
+#        simulation/run_postprocess_chunk.py --all, then the locked analysis/evaluate_external_cohort.py;
 #        results are moved to external_results/<dataset>/.
-#   3. pool_external_cohorts.py over the three primary cohorts (analysis P2)
+#   3. analysis/pool_external_cohorts.py over the three primary cohorts (analysis P2)
 #      -> external_results/pooled_t1d/pooled_statistical_tests.csv
 #
 # Submit after the simulation array:
@@ -67,16 +67,16 @@ PYEOF
 echo "=== [2/3] Per-cohort post-processing and locked evaluation ==="
 for DS in "${DATASETS[@]}"; do
     echo "--- $DS: post-processing ($(date)) ---"
-    "$PY" run_postprocess_chunk.py --dataset "$DS" --all --no_plot_ceg
-    echo "--- $DS: evaluate_external_cohort.py ($(date)) ---"
-    "$PY" evaluate_external_cohort.py --dataset "$DS"
+    "$PY" -m simulation.run_postprocess_chunk --dataset "$DS" --all --no_plot_ceg
+    echo "--- $DS: analysis/evaluate_external_cohort.py ($(date)) ---"
+    "$PY" -m analysis.evaluate_external_cohort --dataset "$DS"
     mkdir -p "external_results/${DS}"
     mv -f Outputs/external/"${DS}"/* "external_results/${DS}/"
     echo "Moved results to external_results/${DS}/"
 done
 
 echo "=== [3/3] Pooled analysis over the primary cohorts (azt1d, ohiot1dm, brist1d) ==="
-"$PY" pool_external_cohorts.py --cohorts azt1d,ohiot1dm,brist1d
+"$PY" -m analysis.pool_external_cohorts --cohorts azt1d,ohiot1dm,brist1d
 
 echo "=============================================================================="
 echo "T1D replication post-processing completed at $(date)"

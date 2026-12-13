@@ -1,7 +1,7 @@
 """ExpMethods/aggregators.py -- dependency-light online expert aggregators.
 
 This module needs only NumPy, so the same code runs in the SLURM pipeline, in
-``compare_fixed_share.py`` and in the unit tests. ``ExpMethods/simulate.py``
+``analysis/compare_fixed_share.py`` and in the unit tests. ``ExpMethods/simulate.py``
 exposes these functions through its usual ``(forecasts, losses, **kwargs)``
 interface.
 

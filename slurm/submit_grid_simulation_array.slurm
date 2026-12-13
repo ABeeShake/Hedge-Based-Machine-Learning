@@ -63,7 +63,7 @@ echo "Python interpreter: $PYTHON_BIN"
 echo "Start time:         $(date)"
 echo "=============================================================================="
 
-$PYTHON_BIN run_simulation_chunk.py \
+$PYTHON_BIN -m simulation.run_simulation_chunk \
     --conditions "$CONDITIONS" \
     --chunk_size "$CHUNK_SIZE" \
     --grid_task_id "$SLURM_ARRAY_TASK_ID" \

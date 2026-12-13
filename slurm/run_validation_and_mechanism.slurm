@@ -9,9 +9,9 @@
 
 # ==============================================================================
 # Zero-retraining validation & extended mechanism audits on cached Outputs/:
-#   1. validate_engine_outputs.py  (fit windows, N=200/195 sensitivity, gap tertiles)
-#   2. analyze_pool_mechanism.py   (interleaved (h+1)-learner, short-context pool, LOO)
-#   3. evaluate_clinical_and_weights.py --hypo-only  (cluster PPV + calendar-day FAR)
+#   1. analysis/validate_engine_outputs.py  (fit windows, N=200/195 sensitivity, gap tertiles)
+#   2. analysis/analyze_pool_mechanism.py   (interleaved (h+1)-learner, short-context pool, LOO)
+#   3. analysis/evaluate_clinical_and_weights.py --hypo-only  (cluster PPV + calendar-day FAR)
 # ==============================================================================
 
 set -euo pipefail
@@ -28,14 +28,14 @@ export CUDA_VISIBLE_DEVICES=""
 export FAST_ENGINE_DEVICE="cpu"
 
 echo "=== [1/3] Running cached-output validation & missing-data audit ==="
-"$PY" validate_engine_outputs.py --datasets weinstock,cgmacros --n-boot 2000
+"$PY" -m analysis.validate_engine_outputs --datasets weinstock,cgmacros --n-boot 2000
 mkdir -p validation_results
 cp -f Outputs/validation/* validation_results/
 
 echo "=== [2/3] Running extended mechanism & context-asymmetry ablations ==="
-"$PY" analyze_pool_mechanism.py --datasets weinstock,cgmacros --n_boot 5000
+"$PY" -m analysis.analyze_pool_mechanism --datasets weinstock,cgmacros --n_boot 5000
 
 echo "=== [3/3] Re-running clinical hypoglycaemia metrics (cluster PPV & calendar FAR) ==="
-"$PY" evaluate_clinical_and_weights.py --hypo-only
+"$PY" -m analysis.evaluate_clinical_and_weights --hypo-only
 
 echo "=== All zero-retraining audits complete at $(date) ==="
