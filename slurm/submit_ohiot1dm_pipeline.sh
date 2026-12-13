@@ -22,7 +22,7 @@ CHUNK_SIZE="${CHUNK_SIZE:-4}"
 
 if [ -n "$RAW_DIR" ]; then
     echo "Preparing $DATASET from $RAW_DIR..."
-    "$PY" prepare_ohiot1dm.py --input-dir "$RAW_DIR" --output-dir "$DATASET"
+    "$PY" -m data_prep.prepare_ohiot1dm --input-dir "$RAW_DIR" --output-dir "$DATASET"
 fi
 
 NUM_CSV=$(ls -1 "$DATASET"/*.csv 2>/dev/null | grep -cv "${DATASET}_manifest.csv" || true)
@@ -35,7 +35,7 @@ echo "Found $NUM_CSV participant CSVs in $DATASET/."
 echo "Running core engine unit tests..."
 "$PY" tests/test_engine.py
 
-TOTAL_TASKS=$("$PY" run_simulation_chunk.py --dataset "$DATASET" --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --count_grid_tasks)
+TOTAL_TASKS=$("$PY" -m simulation.run_simulation_chunk --dataset "$DATASET" --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --count_grid_tasks)
 if [ "$TOTAL_TASKS" -le 0 ]; then
     echo "Error: zero grid tasks computed."
     exit 1

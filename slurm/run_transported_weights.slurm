@@ -18,9 +18,9 @@
 #
 #   1. checks that full-history forecasts exist for each cohort (stops if any is missing,
 #      instead of silently dropping it);
-#   2. analyze_transported_weights.py
+#   2. analysis/analyze_transported_weights.py
 #        -> overleaf/tables/transported_weights_summary.csv, transported_weights_fitted.csv
-#   3. generate_results_macros.py
+#   3. manuscript/generate_results_macros.py
 #        -> overleaf/tables/table_transported_weights.tex and the \TWN... / \TWDiff... macros
 #
 # No git commit or push. Safe to rerun: every step overwrites its own outputs.
@@ -71,8 +71,8 @@ if [ "$missing" -eq 1 ]; then
     exit 1
 fi
 
-echo "=== [2/3] analyze_transported_weights.py ($(date)) ==="
-"$PY" analyze_transported_weights.py --cohorts "$COHORTS" --n_boot "$N_BOOT"
+echo "=== [2/3] analysis/analyze_transported_weights.py ($(date)) ==="
+"$PY" -m analysis.analyze_transported_weights --cohorts "$COHORTS" --n_boot "$N_BOOT"
 for f in overleaf/tables/transported_weights_summary.csv overleaf/tables/transported_weights_fitted.csv; do
     if [ ! -s "$f" ]; then
         echo "ERROR: $f was not written." >&2
@@ -81,8 +81,8 @@ for f in overleaf/tables/transported_weights_summary.csv overleaf/tables/transpo
 done
 echo "Rows in summary: $(($(wc -l < overleaf/tables/transported_weights_summary.csv) - 1))"
 
-echo "=== [3/3] generate_results_macros.py ($(date)) ==="
-"$PY" generate_results_macros.py
+echo "=== [3/3] manuscript/generate_results_macros.py ($(date)) ==="
+"$PY" -m manuscript.generate_results_macros
 if grep -q "TWNTransport}{\[pending\]}" overleaf/sections/generated_macros.tex; then
     echo "ERROR: transported-weight macros are still [pending]." >&2
     exit 1

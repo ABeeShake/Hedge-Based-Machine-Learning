@@ -22,7 +22,7 @@ NUM_CSV=$(ls -1 "$DATASET"/*.csv 2>/dev/null | grep -cv "_manifest.csv" || true)
 if [ "$NUM_CSV" -eq 0 ]; then
     if [ "$DATASET" = "hall" ] || [ "$DATASET" = "dubosson" ]; then
         echo "Preparing GlucoBench dataset '$DATASET'..."
-        "$PY" prepare_glucobench.py --dataset "$DATASET"
+        "$PY" -m data_prep.prepare_glucobench --dataset "$DATASET"
         NUM_CSV=$(ls -1 "$DATASET"/*.csv 2>/dev/null | grep -cv "_manifest.csv" || true)
     else
         echo "Error: no participant CSVs in $DATASET/. Prepare data before submitting."
@@ -34,7 +34,7 @@ echo "Found $NUM_CSV participant CSVs in $DATASET/."
 echo "Running core engine unit tests..."
 "$PY" tests/test_engine.py
 
-TOTAL_TASKS=$("$PY" run_simulation_chunk.py --dataset "$DATASET" --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --count_grid_tasks)
+TOTAL_TASKS=$("$PY" -m simulation.run_simulation_chunk --dataset "$DATASET" --conditions "$CONDITIONS" --chunk_size "$CHUNK_SIZE" --count_grid_tasks)
 if [ "$TOTAL_TASKS" -le 0 ]; then
     echo "Error: zero grid tasks computed for $DATASET."
     exit 1

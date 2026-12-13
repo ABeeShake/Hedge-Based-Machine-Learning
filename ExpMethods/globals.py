@@ -4,20 +4,20 @@ class Seeds:
     were produced with; change them only to test seed sensitivity."""
     ENGINE = 0                 # expert training (torch / numpy / XGBoost) in fast_engine
     SECONDARY_SUBSET = 0       # participant subsets and folds in secondary_*.py
-    SECONDARY_SEEDS = (0, 1, 2)  # seeds compared in secondary_seed_stability.py
-    BOOTSTRAP = 42             # BCa CIs and bootstrap TOST (calculate_statistics.py, post_review_comparisons.py)
-    POOL_MECH_BOOT = 11        # analyze_pool_mechanism.boot_ci (and HBML-vs-expert CIs in evaluate_loss_variants.py)
-    LOSS_UNIFORM_BOOT = 13     # Uniform-vs-HBML CIs in evaluate_loss_variants.py
-    POOL_MECH_FOLDS = 0        # participant CV folds for fixed convex weights (analyze_pool_mechanism.py)
+    SECONDARY_SEEDS = (0, 1, 2)  # seeds compared in analysis/secondary_seed_stability.py
+    BOOTSTRAP = 42             # BCa CIs and bootstrap TOST (analysis/calculate_statistics.py, analysis/post_review_comparisons.py)
+    POOL_MECH_BOOT = 11        # analyze_pool_mechanism.boot_ci (and HBML-vs-expert CIs in analysis/evaluate_loss_variants.py)
+    LOSS_UNIFORM_BOOT = 13     # Uniform-vs-HBML CIs in analysis/evaluate_loss_variants.py
+    POOL_MECH_FOLDS = 0        # participant CV folds for fixed convex weights (analysis/analyze_pool_mechanism.py)
     HYPO_BOOT = 7              # matched-FAR hypoglycaemia bootstraps and the post-review detector
-    COVERAGE = 2026            # post_review_coverage.py simulation
+    COVERAGE = 2026            # analysis/post_review_coverage.py simulation
     TIMING = 0                 # synthetic data for timing the Hedge update
-    SCALE_INVARIANCE = 42      # verify_scale_invariance.py
+    SCALE_INVARIANCE = 42      # analysis/verify_scale_invariance.py
     PLOT_JITTER = 42           # point jitter in figures (no effect on any number)
 
 
 class GlobalValues:
-    # Name (as written by process_results.py) of the aggregator reported as "HBML"
+    # Name (as written by analysis/process_results.py) of the aggregator reported as "HBML"
     # in every table, figure and macro. Adopted as HBML-SFH-Sqrt (Orabona-Pal sqrt(t)
     # scale-free rate) after the aggregator ablation.
     primary_hbml = "HBML-SFH-Sqrt"

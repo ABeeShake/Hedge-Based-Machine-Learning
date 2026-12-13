@@ -95,7 +95,7 @@ def test_chronological_val_split_and_protocol_constants():
     tr, va = fm.chronological_val_split(np.arange(0, 40), horizon=24)
     assert len(va) == 0 and len(tr) == 40
     # Direct Parkes Type 1 & Type 2 sanity checks (Pfutzner et al. 2013)
-    from evaluate_clinical_and_weights import parkes_error_grid_zone
+    from analysis.evaluate_clinical_and_weights import parkes_error_grid_zone
     assert parkes_error_grid_zone(100.0, 105.0, 1) == "A"
     assert parkes_error_grid_zone(100.0, 105.0, 2) == "A"
     assert parkes_error_grid_zone(40.0, 350.0, 1) == "E"
@@ -233,7 +233,7 @@ def test_full_pool_smoke():
 
 
 def test_hypo_chance_and_threshold_sweep():
-    import evaluate_clinical_and_weights as ecw
+    from analysis import evaluate_clinical_and_weights as ecw
     n = 400
     y = np.full(n, 140.0)
     y[200:206] = 62.0   # 30-min clinical hypoglycaemic episode at slots 200..205
@@ -266,7 +266,7 @@ def test_hypo_chance_and_threshold_sweep():
 
 
 def test_matched_far_bootstrap():
-    import evaluate_clinical_and_weights as ecw
+    from analysis import evaluate_clinical_and_weights as ecw
     rows = []
     for m, base in (("HBML", 0.5), ("Persistence", 0.7)):
         for thr, far in ((70, 0.2), (80, 0.6), (90, 1.2)):
@@ -283,7 +283,7 @@ def test_matched_far_bootstrap():
 
 
 def test_simplex_ls_fixed_weights():
-    from analyze_pool_mechanism import simplex_ls
+    from analysis.analyze_pool_mechanism import simplex_ls
     rng = np.random.default_rng(0)
     y = rng.normal(120, 30, 3000)
     F = np.column_stack([y + rng.normal(0, 5, 3000), y + rng.normal(0, 10, 3000), y + 30.0])
@@ -292,7 +292,7 @@ def test_simplex_ls_fixed_weights():
 
 
 def test_interleaved_hedge_and_mechanism_variants():
-    from analyze_pool_mechanism import participant_variants
+    from analysis.analyze_pool_mechanism import participant_variants
     rng = np.random.default_rng(12)
     T = 450
     h = 6
@@ -317,7 +317,7 @@ def test_interleaved_hedge_and_mechanism_variants():
 
 
 def test_cluster_ppv_and_calendar_far():
-    import evaluate_clinical_and_weights as ecw
+    from analysis import evaluate_clinical_and_weights as ecw
     n = 400
     y = np.full(n, 130.0)
     y[220:226] = 62.0  # true hypo cluster around 220..225
@@ -335,8 +335,8 @@ def test_cluster_ppv_and_calendar_far():
 
 def test_ohiot1dm_preparation_and_registry():
     import tempfile
-    import prepare_ohiot1dm as prep
-    from run_simulation_chunk import build_condition_registry
+    from data_prep import prepare_ohiot1dm as prep
+    from simulation.run_simulation_chunk import build_condition_registry
     reg_default = build_condition_registry()
     assert len(reg_default) == 24
     reg_ohio = build_condition_registry(["ohiot1dm"])
@@ -364,8 +364,8 @@ def test_ohiot1dm_preparation_and_registry():
 def test_glucobench_preparation():
     import tempfile
     import zipfile
-    import prepare_glucobench as pgb
-    from run_simulation_chunk import build_condition_registry
+    from data_prep import prepare_glucobench as pgb
+    from simulation.run_simulation_chunk import build_condition_registry
     with tempfile.TemporaryDirectory() as tmp:
         zip_path = os.path.join(tmp, "raw_data.zip")
         with zipfile.ZipFile(zip_path, "w") as zf:
@@ -388,8 +388,8 @@ def test_validation_and_external_scripts_synthetic():
     import csv
     import json
     import tempfile
-    import evaluate_external_cohort as ext
-    import validate_engine_outputs as val
+    from analysis import evaluate_external_cohort as ext
+    from analysis import validate_engine_outputs as val
     with tempfile.TemporaryDirectory() as tmp:
         ds = "mockcohort"
         ds_dir = os.path.join(tmp, ds)
@@ -447,7 +447,7 @@ def test_validation_and_external_scripts_synthetic():
             val.BASE_DIR, ext.BASE_DIR, ev.ROOT = orig_base_val, orig_base_ext, orig_root_ev
     # Constant/zero paired differences must not trigger scipy division-by-zero or moment warnings
     import warnings
-    import calculate_statistics as cstat
+    from analysis import calculate_statistics as cstat
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         st = cstat.paired_stats(np.full(8, 10.0), np.full(8, 10.0), n_boot=50)
@@ -524,7 +524,7 @@ def test_alternative_losses_and_mixture_eg():
 
 def test_m2a_shortctx_decomposition_local():
     """Local test of M2-A: HBML-no-XGB-NODE separates reference-expert removal from full-history XGB/NODE."""
-    import analyze_pool_mechanism as apm
+    from analysis import analyze_pool_mechanism as apm
     rng = np.random.default_rng(7)
     T = 1000
     y = 140.0 + 45.0 * np.sin(np.arange(T) * 0.05) + rng.normal(0.0, 2.0, T)
@@ -550,10 +550,10 @@ def test_m2a_shortctx_decomposition_local():
 
 def test_canonical_start_consistency():
     """Verify validate_engine_outputs, evaluate_external_cohort, and evaluate_loss_variants share burn_in_steps=288."""
-    import evaluate_clinical_and_weights as ecw
-    import evaluate_external_cohort as ext
-    import evaluate_loss_variants as elv
-    import validate_engine_outputs as val
+    from analysis import evaluate_clinical_and_weights as ecw
+    from analysis import evaluate_external_cohort as ext
+    from analysis import evaluate_loss_variants as elv
+    from analysis import validate_engine_outputs as val
     assert ecw.START == val.START == ext.START == elv.START == int(G.burn_in_steps)
     rng = np.random.default_rng(99)
     T = 900
@@ -571,7 +571,7 @@ def test_canonical_start_consistency():
 
 
 def test_transported_weights_post_fit_mask():
-    from analyze_transported_weights import post_fit_mask
+    from analysis.analyze_transported_weights import post_fit_mask
     m = np.zeros(1000, bool); m[100:900] = True
     ev_mask, fit_idx = post_fit_mask(m, 288)
     assert len(fit_idx) == 288 and fit_idx[-1] == 387

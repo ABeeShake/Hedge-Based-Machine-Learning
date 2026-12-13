@@ -28,7 +28,7 @@ export OPENBLAS_NUM_THREADS=1
 export CUDA_VISIBLE_DEVICES=""
 export FAST_ENGINE_DEVICE="cpu"
 
-"$PY" run_simulation_chunk.py \
+"$PY" -m simulation.run_simulation_chunk \
   --dataset "${DATASET:-weinstock}" \
   --conditions "${CONDITIONS:-3,7,11}" \
   --chunk_size "${CHUNK_SIZE:-20}" \

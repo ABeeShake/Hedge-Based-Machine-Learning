@@ -1,6 +1,6 @@
-"""ExpMethods/simulate.py -- legacy HBML aggregation routines used by ``process_results.py``.
+"""ExpMethods/simulate.py -- legacy HBML aggregation routines used by ``analysis/process_results.py``.
 
-Provides the post-hoc aggregation entry points that ``process_results.py`` calls
+Provides the post-hoc aggregation entry points that ``analysis/process_results.py`` calls
 (``get_online_losses``, ``get_weighted_forecasts``, ``get_weighted_forecasts_adaptive``,
 ``get_weighted_forecasts_advanced``, ``get_regrets``), the mixing / sharing / learning-rate helper
 classes (``MixingMethods``, ``AlphaMethods``, ``EtaMethods``) and ``DefaultSimulationParams``.
@@ -1192,7 +1192,7 @@ def get_weighted_forecasts_advanced(forecasts, losses, methods, **kwargs):
 
 
 class DefaultSimulationParams:
-    """Default settings of the v1 aggregators used by process_results.py."""
+    """Default settings of the v1 aggregators used by analysis/process_results.py."""
 
     @staticmethod
     def exp_params(**kwargs):

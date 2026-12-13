@@ -15,5 +15,5 @@ PY=./hedge-env/bin/python3; [ -x "$PY" ] || PY=python3
 DATASETS=(weinstock weinstock weinstock cgmacros cgmacros cgmacros)
 INTERVALS=(72 288 576 72 288 576)
 i=${SLURM_ARRAY_TASK_ID}
-"$PY" secondary_retrain_cadence.py --stage simulate --dataset "${DATASETS[$i]}" \
+"$PY" -m analysis.secondary_retrain_cadence --stage simulate --dataset "${DATASETS[$i]}" \
     --intervals "${INTERVALS[$i]}" --n_workers "$SLURM_CPUS_PER_TASK"

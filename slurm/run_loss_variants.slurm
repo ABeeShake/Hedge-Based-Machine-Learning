@@ -27,7 +27,7 @@ export OPENBLAS_NUM_THREADS=1
 export CUDA_VISIBLE_DEVICES=""
 export FAST_ENGINE_DEVICE="cpu"
 
-"$PY" evaluate_loss_variants.py \
+"$PY" -m analysis.evaluate_loss_variants \
   --datasets "${DATASETS:-weinstock,cgmacros,hall,dubosson}" \
   --outputs-root "${OUTPUTS_ROOT:-Outputs}" \
   --out-dir "${OUT_DIR:-loss_results}" \

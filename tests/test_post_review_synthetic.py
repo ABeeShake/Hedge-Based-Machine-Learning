@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthetic-data checks for post_review_devmix.fit_devmix and post_review_comparisons.py.
+"""Synthetic-data checks for post_review_devmix.fit_devmix and analysis/post_review_comparisons.py.
 
 Uses only simulated numbers (no study data), as the OSF-registered starting rule requires for
 testing before the post-review analyses are run. Run from the repository root:
@@ -44,7 +44,7 @@ def simplex_ls(F, y, n_iter=20000, tol=1e-12):
 
 
 def test_fit_devmix():
-    from post_review_devmix import fit_devmix
+    from analysis.post_review_devmix import fit_devmix
     rng = np.random.default_rng(0)
     parts = []
     for n in (300, 3000, 800):                       # unequal lengths
@@ -122,7 +122,7 @@ def read(path):
 
 
 def test_stratified_matches_scipy_single_group():
-    import post_review_comparisons as prc
+    from analysis import post_review_comparisons as prc
     from scipy.stats import bootstrap
     prc.N_BOOT = 4000
     rng = np.random.default_rng(1)
@@ -139,7 +139,7 @@ def test_stratified_matches_scipy_single_group():
 
 
 def test_simultaneous_wider_than_marginal():
-    import post_review_comparisons as prc
+    from analysis import post_review_comparisons as prc
     rng = np.random.default_rng(2)
     M = rng.normal(0, 1, (40, 7))
     est, se, crit, lo, hi = prc.simultaneous([M], n_boot=2000)
@@ -148,7 +148,7 @@ def test_simultaneous_wider_than_marginal():
 
 
 def test_reselection_counts():
-    import post_review_comparisons as prc
+    from analysis import post_review_comparisons as prc
     rng = np.random.default_rng(3)
     R = rng.normal(20, 1, (30, 7))
     hb = R.mean(axis=1)
@@ -161,9 +161,9 @@ def test_reselection_counts():
 def test_end_to_end():
     with tempfile.TemporaryDirectory() as tmp:
         ext_root, dev_path = make_tree(tmp)
-        cmd = [sys.executable, os.path.join(ROOT, "post_review_comparisons.py"), "--results-root", ext_root,
+        cmd = [sys.executable, "-m", "analysis.post_review_comparisons", "--results-root", ext_root,
                "--dev-table", dev_path, "--n-boot", "300"]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         print(res.stdout[-1500:])
         assert res.returncode == 0, res.stderr
         out = os.path.join(ext_root, "post_review")
@@ -200,7 +200,7 @@ def test_end_to_end():
 
 # ----------------------------------------------------------------------------- Sections 8-10.4
 def test_windows_gaps_helpers():
-    import post_review_windows_gaps as wg
+    from analysis import post_review_windows_gaps as wg
     y = np.full(3000, 100.0)
     y[1000:1400] = np.nan            # 400-slot gap (> 288) -> ends at 1400
     y[2000:2200] = np.nan            # 200-slot gap (< 288) -> not long
@@ -248,7 +248,7 @@ def test_windows_gaps_helpers():
 
 
 def test_range_mask():
-    import post_review_errors_cost as pec
+    from analysis import post_review_errors_cost as pec
     y = np.array([60, 70, 179.9, 180, 250, np.nan])
     assert list(pec.range_mask(y, -np.inf, 70)) == [True, False, False, False, False, False]
     assert list(pec.range_mask(y, 70, 180)) == [False, True, True, False, False, False]
@@ -259,7 +259,7 @@ def test_range_mask():
 # ----------------------------------------------------------------------------- Section 10.1-10.2
 def test_provenance_matching():
     import zipfile as _zf
-    import post_review_provenance as pv
+    from analysis import post_review_provenance as pv
     NS = pv.NS
     base = np.datetime64("2023-06-01T00:00:00", "ns").astype("int64")
     # originals every 5 min at +1 min offset; one pair of readings 2 min apart (to be bin-averaged)
@@ -369,7 +369,7 @@ def _main():
 
 # ----------------------------------------------------------------------------- Section 6.2 and 7
 def test_coverage_routine():
-    import post_review_coverage as cov
+    from analysis import post_review_coverage as cov
     pop = np.random.default_rng(5).normal(0, 1, 49)
     r = cov.coverage(pop, 300, 1000, np.random.default_rng(6))
     assert 0.8 < r["coverage_pct90"] < 0.97 and 0.85 < r["coverage_bca95"] <= 1.0, r
@@ -410,7 +410,7 @@ def _find_hypo_episodes_reference(y, true_thresh=70.0, min_ep_slots=3, min_gap_s
 
 
 def test_episode_flow_matches_locked_definition():
-    import post_review_detector as det
+    from analysis import post_review_detector as det
     rng = np.random.default_rng(8)
     for _ in range(200):
         y = 110 + np.cumsum(rng.normal(0, 4, 3000))
@@ -424,7 +424,7 @@ def test_episode_flow_matches_locked_definition():
 
 
 def test_detector_logic():
-    import post_review_detector as det
+    from analysis import post_review_detector as det
     H = det.H
     # notifications: arm/disarm and 30-min refractory
     fc = np.full(100, 100.0)
@@ -477,7 +477,7 @@ def test_detector_logic():
 
 
 def test_detector_bootstrap_same_resamples():
-    import post_review_detector as det
+    from analysis import post_review_detector as det
     rng = np.random.default_rng(9)
 
     def rows():

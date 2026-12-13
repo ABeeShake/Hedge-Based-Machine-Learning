@@ -8,8 +8,8 @@ What it does
   1. Copies the code repository (tracked files) and the manuscript (overleaf/) to a temporary directory,
      so neither working tree is ever modified.
   2. Re-runs, in that copy, the CSV-only analysis steps (statistics, pooled replication, post-review
-     comparisons and coverage) and the manuscript steps (generate_results_macros.py,
-     generate_post_review_outputs.py --no-figure, check_macros.py).
+     comparisons and coverage) and the manuscript steps (manuscript/generate_results_macros.py,
+     manuscript/generate_post_review_outputs.py --no-figure, manuscript/check_macros.py).
   3. Compares the results with the frozen baseline in baseline/manuscript_baseline.json:
        * every macro the manuscript uses must have exactly the baseline value (these ARE the rounded numbers
          printed in the paper, so exact equality is the paper's tolerance: no rounded number may change);
@@ -22,7 +22,7 @@ Usage
     python tools/baseline_check.py [--overleaf overleaf] [--quick] [--keep]
     python tools/baseline_check.py --update      # freeze the current manuscript state as the baseline
 
---quick skips post_review_coverage.py (about a minute). Exit status 0 = identical, 1 = differences found,
+--quick skips analysis/post_review_coverage.py (about a minute). Exit status 0 = identical, 1 = differences found,
 2 = could not run (missing inputs).
 """
 
@@ -47,15 +47,15 @@ COHORT_MANIFESTS = ["hall", "dubosson", "azt1d", "ohiot1dm", "brist1d", "brist1d
 
 # CSV-only steps whose outputs feed the manuscript, with the arguments used for the locked results.
 ANALYSIS_STEPS = [
-    ["calculate_statistics.py"],
-    ["pool_external_cohorts.py", "--cohorts", "azt1d,ohiot1dm,brist1d"],
-    ["post_review_comparisons.py", "--n-boot", "10000", "--out", "external_results/post_review"],
-    ["post_review_coverage.py", "--out", "external_results/post_review"],
+    ["analysis/calculate_statistics.py"],
+    ["analysis/pool_external_cohorts.py", "--cohorts", "azt1d,ohiot1dm,brist1d"],
+    ["analysis/post_review_comparisons.py", "--n-boot", "10000", "--out", "external_results/post_review"],
+    ["analysis/post_review_coverage.py", "--out", "external_results/post_review"],
 ]
 MANUSCRIPT_STEPS = [
-    ["generate_results_macros.py"],
-    ["generate_post_review_outputs.py", "--no-figure"],
-    ["check_macros.py"],
+    ["manuscript/generate_results_macros.py"],
+    ["manuscript/generate_post_review_outputs.py", "--no-figure"],
+    ["manuscript/check_macros.py"],
 ]
 REL_TOL, ABS_TOL = 1e-9, 1e-12
 
@@ -197,7 +197,7 @@ def snapshot_csvs(root):
 
 def run_steps(work, steps, label):
     for step in steps:
-        cmd = [sys.executable] + step
+        cmd = [sys.executable, "-m", step[0][:-3].replace("/", ".")] + step[1:]
         print(f"  [{label}] {' '.join(step)}", flush=True)
         env = dict(os.environ, HBML_OVERLEAF_DIR=os.path.join(work, "overleaf"))  # never write outside the scratch copy
         res = subprocess.run(cmd, cwd=work, capture_output=True, text=True, env=env)
@@ -221,7 +221,7 @@ def main():
         "brist1d_15min (flat, or in <cohort>/ subfolders). Default: $HBML_MANIFEST_DIR, then "
         "<repo>/<cohort>/ and ~/Documents/HedgeProject_Archive/manifests",
     )
-    ap.add_argument("--quick", action="store_true", help="skip post_review_coverage.py")
+    ap.add_argument("--quick", action="store_true", help="skip analysis/post_review_coverage.py")
     ap.add_argument("--keep", action="store_true", help="keep the scratch directory")
     a = ap.parse_args()
     ovl = os.path.abspath(a.overleaf)
@@ -297,7 +297,7 @@ def main():
         copy_tree(work, pristine)
         before = snapshot_csvs(work)
 
-        steps = [s for s in ANALYSIS_STEPS if not (a.quick and s[0] == "post_review_coverage.py")]
+        steps = [s for s in ANALYSIS_STEPS if not (a.quick and s[0] == "analysis/post_review_coverage.py")]
         run_steps(work, steps, "analysis")
         run_steps(work, MANUSCRIPT_STEPS, "manuscript")
 
