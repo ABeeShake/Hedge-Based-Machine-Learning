@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/post_review_devmix.py -- DevMix: a fixed convex mixture trained only on development data.
+"""analysis/post_review/devmix.py -- DevMix: a fixed convex mixture trained only on development data.
 
 Post-review analysis plan (analysis_plans/post_review_analysis_plan_2026-11-28.md, OSF
 preregistration submitted 29 Nov 2026), Section 2. Runs on cached Engine v2.3 forecasts only.
@@ -22,11 +22,11 @@ Outputs (default external_results/post_review/):
   devmix_weights.csv       horizon, context, development n, weighted objective, fitted weights
   devmix_participant.csv   dataset, horizon, context, id, n_scored, DevMix (participant RMSE)
 
-No comparison with HBML is computed here; analysis/post_review_comparisons.py does that.
+No comparison with HBML is computed here; analysis/post_review/comparisons.py does that.
 
 Usage:
-  python3 -m analysis.post_review_devmix
-  python3 -m analysis.post_review_devmix --targets hall,dubosson,azt1d,ohiot1dm,brist1d,brist1d_15min
+  python3 -m analysis.post_review devmix
+  python3 -m analysis.post_review devmix --targets hall,dubosson,azt1d,ohiot1dm,brist1d,brist1d_15min
 """
 import argparse
 import csv
@@ -35,7 +35,7 @@ import sys
 
 import numpy as np
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
 
 DEV_COHORTS = ["weinstock", "cgmacros"]

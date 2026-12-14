@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/secondary_retrain_cadence.py -- secondary analysis: does the refit interval change the results?
+"""analysis/secondary/retrain_cadence.py -- secondary analysis: does the refit interval change the results?
 
 Re-runs the full expert pool on a fixed random subset of participants with several refit
 intervals (default 6 h, 24 h and 48 h = 72, 288, 576 steps; 24 h is the main analysis) and
@@ -12,9 +12,9 @@ Stages
             table_retrain_cadence.tex (NumPy/pandas only).
 
 Examples
-  python3 -m analysis.secondary_retrain_cadence --stage simulate --n_workers 8
-  python3 -m analysis.secondary_retrain_cadence --stage simulate --intervals 576 --dataset cgmacros
-  python3 -m analysis.secondary_retrain_cadence --stage evaluate
+  python3 -m analysis.secondary retrain_cadence --stage simulate --n_workers 8
+  python3 -m analysis.secondary retrain_cadence --stage simulate --intervals 576 --dataset cgmacros
+  python3 -m analysis.secondary retrain_cadence --stage evaluate
 """
 import argparse
 import os
@@ -23,7 +23,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402

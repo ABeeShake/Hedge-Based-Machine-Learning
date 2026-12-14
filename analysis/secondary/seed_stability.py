@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/secondary_seed_stability.py -- secondary analysis: stochastic run-to-run seed stability.
+"""analysis/secondary/seed_stability.py -- secondary analysis: stochastic run-to-run seed stability.
 
 Evaluates run-to-run variation of the stochastic experts (NODE, NHITS, XGBoost) and HBML
 across three random seeds (default seeds = 0, 1, 2) on a fixed random subset of participants
@@ -12,8 +12,8 @@ Stages
             table_seed_stability.tex (NumPy/pandas only).
 
 Examples
-  python3 -m analysis.secondary_seed_stability --stage simulate --n_workers 8
-  python3 -m analysis.secondary_seed_stability --stage evaluate
+  python3 -m analysis.secondary seed_stability --stage simulate --n_workers 8
+  python3 -m analysis.secondary seed_stability --stage evaluate
 """
 import argparse
 import os
@@ -22,7 +22,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402

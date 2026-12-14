@@ -34,7 +34,7 @@ echo "Plan SHA-256: $(sha256sum analysis_plans/post_review_analysis_plan_2026-11
 echo "Start: $(date)"
 
 "$PY" tests/test_post_review_synthetic.py
-"$PY" -m analysis.post_review_detector --out "$OUT" --descriptive-fallback DevRef=70
+"$PY" -m analysis.post_review detector --out "$OUT" --descriptive-fallback DevRef=70
 for f in s7_threshold_curve s7_locked_thresholds s7_participant s7_cohort_metrics s7_paired_differences s7_episode_flow; do
     [ -s "$OUT/$f.csv" ] || { echo "ERROR: $OUT/$f.csv was not written." >&2; exit 1; }
 done

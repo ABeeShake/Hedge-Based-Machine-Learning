@@ -19,6 +19,8 @@
 #     secondary analyses: evaluate stages, if their simulations exist
 #  8. manuscript/generate_results_macros.py + manuscript/check_macros.py
 set -euo pipefail
+# Deterministic CPU execution, exactly as for the locked runs (same settings as the Makefile and slurm/run_on_vm.slurm).
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="" FAST_ENGINE_DEVICE=cpu
 PUSH=true
 for a in "$@"; do [ "$a" = "--no-push" ] && PUSH=false; done
 
@@ -85,9 +87,9 @@ fi
 echo "== 7 timings, secondary analyses, and runtime environment =="
 "${PY}" -m analysis.summarize_engine_timings
 "${PY}" -m analysis.record_runtime_env    # package versions + CPU/GPU/RAM -> runtime_env.csv -> \EnvHardware
-[ -d Outputs/secondary/population ] && "${PY}" -m analysis.secondary_population_models --stage evaluate || echo "(no population-model outputs yet)"
-[ -d Outputs/secondary/cadence ] && "${PY}" -m analysis.secondary_retrain_cadence --stage evaluate || echo "(no refit-cadence outputs yet)"
-[ -d Outputs/secondary/seeds ] && "${PY}" -m analysis.secondary_seed_stability --stage evaluate || echo "(no seed-stability outputs yet)"
+[ -d Outputs/secondary/population ] && "${PY}" -m analysis.secondary population_models --stage evaluate || echo "(no population-model outputs yet)"
+[ -d Outputs/secondary/cadence ] && "${PY}" -m analysis.secondary retrain_cadence --stage evaluate || echo "(no refit-cadence outputs yet)"
+[ -d Outputs/secondary/seeds ] && "${PY}" -m analysis.secondary seed_stability --stage evaluate || echo "(no seed-stability outputs yet)"
 
 "${PY}" -m manuscript.plot_main_figures   # main-text figures replacing the dense results tables
 

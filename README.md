@@ -55,10 +55,12 @@ HedgeProject/
 ├── data_prep/                    # Stage 1: prepare_glucobench.py, prepare_parquet_cohorts.py, prepare_ohiot1dm.py
 ├── simulation/                   # Stage 2-3: run_simulation_chunk.py (CLI and SLURM array modes), run_postprocess_chunk.py
 ├── analysis/                     # Stage 3: aggregation (process_results.py), statistics, baselines, evaluate_*, analyze_*,
-│                                 #   compute_*, secondary_*, post_review_*, validation and timing scripts
+│   │                             #   compute_*, validation and timing scripts
+│   ├── post_review/              #   the seven post-review analyses; run as `python -m analysis.post_review <name>`
+│   └── secondary/                #   seed_stability, retrain_cadence, population_models; `python -m analysis.secondary <name>`
 ├── manuscript/                   # Stage 4: generate_results_macros.py, generate_post_review_outputs.py, check_macros.py,
 │                                 #   generate_figures.py and the other figure scripts
-├── tests/                        # test_core.py, test_engine.py, test_post_review_synthetic.py (synthetic data)
+├── tests/                        # test_core.py, test_engine.py, test_post_review_synthetic.py (synthetic data), test_entrypoints.py
 ├── tools/                        # baseline_check.py (`make check`), parquet_pure.py, inspect_source_zips.py
 ├── baseline/                     # frozen manuscript fingerprints and the cluster `pip freeze` the lock is based on
 ├── analysis_plans/               # replication plan, post-review plan, OSF manifest
@@ -190,9 +192,9 @@ jobs (`slurm/submit_external_pipeline.sh`, `slurm/submit_ohiot1dm_pipeline.sh`, 
 
 | Script | Question | Output tables |
 | :--- | :--- | :--- |
-| `analysis/secondary_population_models.py` | How does personal HBML compare with N-HITS / XGBoost trained on other participants, and does adding them as experts help? Participant-level 5-fold (or cross-cohort) training; no participant in both train and test. | `population_comparison.csv`, `table_population_comparison.tex` |
-| `analysis/secondary_retrain_cadence.py` | Do results depend on refitting every 24 h? Refits every 6, 24 and 48 h on a fixed random subset (20 per cohort, 30-min and 5-h horizons, full history). | `retrain_cadence.csv`, `table_retrain_cadence.tex` |
-| `analysis/secondary_seed_stability.py` | How much run-to-run variation comes from stochastic training (`NODE`, `NHITS`, `XGBoost`)? Three seeds (`0, 1, 2`) on 20 participants per cohort. | `seed_stability.csv`, `table_seed_stability.tex` |
+| `analysis/secondary/population_models.py` | How does personal HBML compare with N-HITS / XGBoost trained on other participants, and does adding them as experts help? Participant-level 5-fold (or cross-cohort) training; no participant in both train and test. | `population_comparison.csv`, `table_population_comparison.tex` |
+| `analysis/secondary/retrain_cadence.py` | Do results depend on refitting every 24 h? Refits every 6, 24 and 48 h on a fixed random subset (20 per cohort, 30-min and 5-h horizons, full history). | `retrain_cadence.csv`, `table_retrain_cadence.tex` |
+| `analysis/secondary/seed_stability.py` | How much run-to-run variation comes from stochastic training (`NODE`, `NHITS`, `XGBoost`)? Three seeds (`0, 1, 2`) on 20 participants per cohort. | `seed_stability.csv`, `table_seed_stability.tex` |
 | `analysis/evaluate_clinical_and_weights.py` | Event-level hypoglycemia (<70 mg/dL) detection, warning lead time, false alerts per day, Parkes error grid, weight concentration, `FTL`, `SFH-Sqrt` and regime summaries. | `hypoglycemia_events.csv`, `weight_diagnostics.csv`, `regime_summary_table.csv` and their `.tex` tables |
 
 All write macros (`\Pop...`, `\Cadence...`, `\Seed...`, `\Hypo...`, `\Weight...`, `\Regime...`) through `manuscript/generate_results_macros.py`.
@@ -202,7 +204,7 @@ All write macros (`\Pop...`, `\Cadence...`, `\Seed...`, `\Hypo...`, `\Weight...`
 `make test` runs `tests/test_core.py` (losses, aggregators, evaluation helpers, formatting, paths and seeds),
 `tests/test_engine.py` (grid construction and no look-ahead, features, experts, aggregator equivalence;
 the full-pool smoke test runs only where torch, xgboost, statsforecast and neuralforecast are installed) and
-`tests/test_post_review_synthetic.py` (the post-review routines). All use synthetic data.
+`tests/test_post_review_synthetic.py` (the post-review routines). All use synthetic data. `tests/test_entrypoints.py` checks that every module imports and every `python -m` call in the Makefile, SLURM jobs and scripts resolves.
 
 ---
 

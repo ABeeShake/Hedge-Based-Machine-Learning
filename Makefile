@@ -68,6 +68,7 @@ test:  ## Core, engine and post-review unit tests (synthetic data only)
 	$(PY) tests/test_engine.py
 	$(PY) tests/test_post_review_synthetic.py
 	$(PY) tests/test_core.py
+	$(PY) tests/test_entrypoints.py
 
 FORMATTED := ExpMethods/paths.py ExpMethods/evaluation.py tools/baseline_check.py
 
@@ -103,9 +104,9 @@ simulate:  ## Engine v2.3 forecasts for every cohort (use slurm/ arrays on the V
 	for ds in $(ALL_COHORTS); do $(PY) -m simulation.run_simulation_chunk --dataset $$ds; done
 
 simulate-secondary:  ## Re-simulations for the seed, refit-cadence and population analyses (slurm/secondary_*.slurm)
-	$(PY) -m analysis.secondary_seed_stability --stage simulate
-	$(PY) -m analysis.secondary_retrain_cadence --stage simulate
-	$(PY) -m analysis.secondary_population_models --stage train
+	$(PY) -m analysis.secondary seed_stability --stage simulate
+	$(PY) -m analysis.secondary retrain_cadence --stage simulate
+	$(PY) -m analysis.secondary population_models --stage train
 
 postprocess:  ## Re-aggregate every condition (rmse.csv, ceg.csv, Clarke PDFs)
 	$(PY) -m simulation.run_postprocess_chunk --all
@@ -181,9 +182,9 @@ tab-replication:  ## table_t1d_replication(_fifteen, _hypo): per cohort, then th
 analysis-secondary: tab-secondary  ## Seed, refit-cadence and population-model tables
 
 tab-secondary:  ## table_seed_stability, table_retrain_cadence, table_population_comparison (+ fig:population input)
-	$(PY) -m analysis.secondary_seed_stability --stage evaluate
-	$(PY) -m analysis.secondary_retrain_cadence --stage evaluate
-	$(PY) -m analysis.secondary_population_models --stage evaluate
+	$(PY) -m analysis.secondary seed_stability --stage evaluate
+	$(PY) -m analysis.secondary retrain_cadence --stage evaluate
+	$(PY) -m analysis.secondary population_models --stage evaluate
 
 analysis-loss: tab-loss-variants  ## Alternative online and expert losses
 
@@ -196,16 +197,16 @@ tab-loss-variants:  ## table_loss_variants(_hypo) via loss_results/
 	    fi; done
 
 post-review:  ## Post-review plan Sections 1-11 -> external_results/post_review/ (provenance needs source archives)
-	$(PY) -m analysis.post_review_devmix --out $(POST_REVIEW_OUT)
-	$(PY) -m analysis.post_review_comparisons --n-boot 10000 --out $(POST_REVIEW_OUT)
-	$(PY) -m analysis.post_review_coverage --out $(POST_REVIEW_OUT)
-	$(PY) -m analysis.post_review_detector --out $(POST_REVIEW_OUT) --descriptive-fallback DevRef=70
-	$(PY) -m analysis.post_review_windows_gaps --out $(POST_REVIEW_OUT)
-	$(PY) -m analysis.post_review_errors_cost --out $(POST_REVIEW_OUT)
-	[ ! -f azt1d/AZT1D.zip ] || $(PY) -m analysis.post_review_provenance --cohort azt1d --source azt1d/AZT1D.zip --out $(POST_REVIEW_OUT)
-	[ ! -f brist1d/BrisT1D.zip ] || $(PY) -m analysis.post_review_provenance --cohort brist1d --source brist1d/BrisT1D.zip --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review devmix --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review comparisons --n-boot 10000 --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review coverage --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review detector --out $(POST_REVIEW_OUT) --descriptive-fallback DevRef=70
+	$(PY) -m analysis.post_review windows_gaps --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review errors_cost --out $(POST_REVIEW_OUT)
+	[ ! -f azt1d/AZT1D.zip ] || $(PY) -m analysis.post_review provenance --cohort azt1d --source azt1d/AZT1D.zip --out $(POST_REVIEW_OUT)
+	[ ! -f brist1d/BrisT1D.zip ] || $(PY) -m analysis.post_review provenance --cohort brist1d --source brist1d/BrisT1D.zip --out $(POST_REVIEW_OUT)
 	[ ! -f ohiot1dm/OhioT1DM.zip ] || [ -z "$${OHIOT1DM_ZIP_PASSWORD:-}" ] || \
-	    $(PY) -m analysis.post_review_provenance --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip --out $(POST_REVIEW_OUT)
+	    $(PY) -m analysis.post_review provenance --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip --out $(POST_REVIEW_OUT)
 
 # ───────────────────────────── figures ─────────────────────────────
 FIGURES := fig-volatility fig-rmse-vs-hbml fig-population fig-hypo-sweep fig-external-validation \

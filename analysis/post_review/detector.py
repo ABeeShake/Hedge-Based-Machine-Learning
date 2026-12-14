@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/post_review_detector.py -- chronological hypoglycaemia detector with thresholds locked on Weinstock.
+"""analysis/post_review/detector.py -- chronological hypoglycaemia detector with thresholds locked on Weinstock.
 
 Post-review analysis plan (analysis_plans/post_review_analysis_plan_2026-11-28.md, OSF
 preregistration submitted 29 Nov 2026), Section 7. This is the only alarm comparison the manuscript
@@ -62,7 +62,7 @@ HBML and Persistence are locked under the registered rule; DevRef is run at the 
 theta = 70 mg/dL (--descriptive-fallback DevRef=70), reported descriptively only, with no paired
 differences and no interpretation.
 
-Usage: python3 -m analysis.post_review_detector --descriptive-fallback DevRef=70
+Usage: python3 -m analysis.post_review detector --descriptive-fallback DevRef=70
 """
 import argparse
 import os
@@ -70,7 +70,7 @@ import sys
 
 import numpy as np
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
 from ExpMethods.globals import Seeds  # noqa: E402
 

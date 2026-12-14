@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/secondary_population_models.py -- secondary analysis: HBML vs population-trained models.
+"""analysis/secondary/population_models.py -- secondary analysis: HBML vs population-trained models.
 
 Question: how does the purely personal HBML (no population pretraining) compare with models
 trained on other people, and does adding a population model as an extra expert help?
@@ -23,8 +23,8 @@ Stages
 Needs torch, neuralforecast and xgboost for `train` (run on the VM); `evaluate` needs NumPy/pandas.
 
 Examples
-  python3 -m analysis.secondary_population_models --stage train --dataset weinstock --horizon half
-  python3 -m analysis.secondary_population_models --stage evaluate
+  python3 -m analysis.secondary population_models --stage train --dataset weinstock --horizon half
+  python3 -m analysis.secondary population_models --stage evaluate
 """
 import argparse
 import os
@@ -34,7 +34,7 @@ import time
 import numpy as np
 import pandas as pd
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE)
 from ExpMethods import aggregators as agg  # noqa: E402
 from ExpMethods import evaluation as ev  # noqa: E402

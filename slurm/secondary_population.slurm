@@ -16,5 +16,5 @@ PY=./hedge-env/bin/python3; [ -x "$PY" ] || PY=python3
 DATASETS=(weinstock weinstock weinstock cgmacros cgmacros cgmacros)
 HORIZONS=(half 2 5 half 2 5)
 i=${SLURM_ARRAY_TASK_ID}
-"$PY" -m analysis.secondary_population_models --stage train --scheme "${SCHEME:-within}" \
+"$PY" -m analysis.secondary population_models --stage train --scheme "${SCHEME:-within}" \
     --dataset "${DATASETS[$i]}" --horizon "${HORIZONS[$i]}" --threads "$SLURM_CPUS_PER_TASK"

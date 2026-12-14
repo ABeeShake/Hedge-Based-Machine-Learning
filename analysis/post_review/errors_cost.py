@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analysis/post_review_errors_cost.py -- reference clipping, glucose-range errors and compute cost
+"""analysis/post_review/errors_cost.py -- reference clipping, glucose-range errors and compute cost
 (post-review plan Sections 10.3, 10.4 and 11).
 
 Plan: analysis_plans/post_review_analysis_plan_2026-11-28.md (OSF preregistration
@@ -30,7 +30,7 @@ each single expert alone; the hardware is recorded.
 
 Outputs (external_results/post_review/): s10_bristol_unclipped.csv, s10_range_errors.csv,
 s10_availability.csv, s11_compute_cost.csv, s11_hardware.txt
-Usage: python3 -m analysis.post_review_errors_cost
+Usage: python3 -m analysis.post_review errors_cost
 """
 import argparse
 import csv
@@ -44,7 +44,7 @@ import time
 
 import numpy as np
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
 from ExpMethods.globals import Seeds  # noqa: E402
 
@@ -90,7 +90,7 @@ def unclipped_brist1d_root(tmp_root):
 def section_10_3(a, out_rows):
     from analysis import calculate_statistics as cstat
     from analysis import pool_external_cohorts as pec
-    from analysis import post_review_comparisons as prc
+    from analysis.post_review import comparisons as prc
     from ExpMethods import aggregators as agg
     from ExpMethods import evaluation as ev
     from ExpMethods.globals import GlobalValues as G
