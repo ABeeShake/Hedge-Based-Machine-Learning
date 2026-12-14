@@ -53,9 +53,25 @@ Fitted on retained Weinstock and CGMacros participants only, for every configura
 
 ## A5. Detector endpoint sensitivity
 
+**Intended action and clinical anchors** (fixed on 14 December 2026 from the literature, before any A5 quantity was computed):
+- A notification is meant to prompt the wearer to check glucose and, if low, take fast-acting carbohydrate. This follows the ADA "15-15 rule" for conscious level 1 or 2 hypoglycaemia: 15 g of carbohydrate, then recheck after 15 minutes. Automated insulin suspension is not assumed, because most cohorts did not use a CGM-linked pump.
+- **Minimum useful warning: 15 minutes** (the time the 15-15 rule allows carbohydrate to act). **Sensitivity cutoff: 30 minutes.** Commercial predictive alerts look 20 minutes ahead (Dexcom Urgent Low Soon, ≤ 55 mg/dL; Puhr et al., Diabetes Technol Ther 2019, doi:10.1089/dia.2018.0359) or 30 minutes ahead (Basal-IQ predictive low-glucose suspend, < 80 mg/dL; Forlenza et al., Diabetes Care 2018).
+- **Episode definition:** the international consensus on CGM metrics for trials (Battelino et al., Lancet Diabetes Endocrinol 2023, doi:10.1016/S2213-8587(22)00319-9). An episode starts after ≥ 15 consecutive minutes < 70 mg/dL and ends after ≥ 15 consecutive minutes ≥ 70 mg/dL.
+- **Alarm burden:** the literature gives no accepted threshold for an acceptable number of alarms per day (e.g. Everett et al., JMIR Diabetes 2026, doi:10.2196/97122). The "> 3 notifications per day" count in `tab:pr_detector_burden` is therefore descriptive only, and no burden threshold is tested.
+
 Same detector, cohorts, locked thresholds (74 / 77 mg/dL) and bootstrap as Section 7 of the 28 November plan, with one change at a time:
-- **Window:** early true if onset in (s, s + h] (30 minutes) instead of (s, s + h + 30 min].
-- **Sustained-low episodes:** an episode is ≥ 3 consecutive real readings < 70 mg/dL on the 5-minute grid (≥ 15 consecutive minutes) with no merging of runs; a run interrupted by a missing slot is unassessable rather than joined. Left-censoring and evaluability rules unchanged.
+- **Window:** early true if onset in (s, s + h] instead of (s, s + h + 30 min]. Main window for this amendment: h = 30 min. Other horizons are also reported.
+- **Actionable warning:** an early-true notification is **actionable** if its warning time (t_start − s) is ≥ 15 min. It is **short-warning true** if the warning is < 15 min.
+  - Report: sensitivity for actionable detection, and actionable PPV = actionable true / (early true + false). This is the share of non-late, non-duplicate notifications that gave usable warning.
+  - Also report the share of all notifications that are late or short-warning.
+  - Repeat with the 30-minute cutoff.
+  - The locked sensitivity at warning ≥ 15 min is unchanged and is cited, not recomputed.
+- **Consensus episodes:**
+  - Onset: an episode starts at the first of ≥ 3 consecutive real readings < 70 mg/dL on the 5-minute grid (≥ 15 consecutive minutes).
+  - End: it ends at the first of ≥ 3 consecutive real readings ≥ 70 mg/dL, so recoveries shorter than 15 minutes stay inside one episode. This replaces the current "merge runs < 30 min apart, ≥ 3 low readings" rule.
+  - Missing data: a run interrupted by a missing slot is unassessable rather than joined, for both onset and end.
+  - Left-censoring and evaluability rules are unchanged.
+- **Combined:** the 30-minute window, the actionable rule and consensus episodes together, as the clinically anchored version.
 - Thresholds are not re-locked. Results are descriptive and reported for all cohorts.
 
 ## A6. Compact pool (exploratory)
@@ -66,3 +82,5 @@ Same detector, cohorts, locked thresholds (74 / 77 mg/dL) and bootstrap as Secti
 ## A7. Deviations
 
 (none yet)
+
+Note (14 December 2026, before registration): Section A5 gained the clinical anchors, the actionable-warning rule and the consensus episode end rule. Before this, the draft's sustained-low rule did not merge runs. This was settled before registration and is not a deviation.
