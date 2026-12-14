@@ -189,8 +189,9 @@ against the existing `Outputs/` and compared with the locked tables in the manus
 matched within a relative 1e-9 except three: `hbml_ceg_comparison.csv` (Clarke percentages of the `HBML-FS`
 variant on Weinstock, moves of 0.01 to 0.1 percentage points), `regime_summary_table.csv` (relative difference
 below 4e-4) and `timings_summary.csv` (wall-clock times, which depend on the machine). The manuscript keeps the
-locked versions of these files; expect the same small differences, and no others, when you re-run the
-post-processing. The post-review, secondary and external-cohort tables are reproduced exactly.
+locked versions of these files. The `HBML-FS` Clarke percentages varied slightly between two cluster re-runs, so
+expect differences of that size there. The other numeric tables agreed within 1e-9; a few LaTeX tables differ
+only in formatting (`2.0` versus `2` in the horizon column, one column-spacing setting).
 
 The external cohorts, the T1D replication, the post-review analyses and the loss-variant studies have their own
 jobs (`slurm/submit_external_pipeline.sh`, `slurm/submit_ohiot1dm_pipeline.sh`, `slurm/run_post_review*.slurm`,
