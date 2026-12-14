@@ -19,6 +19,8 @@
 #     secondary analyses: evaluate stages, if their simulations exist
 #  8. manuscript/generate_results_macros.py + manuscript/check_macros.py
 set -euo pipefail
+# Deterministic CPU execution, exactly as for the locked runs (same settings as the Makefile and slurm/run_on_vm.slurm).
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="" FAST_ENGINE_DEVICE=cpu
 PUSH=true
 for a in "$@"; do [ "$a" = "--no-push" ] && PUSH=false; done
 
