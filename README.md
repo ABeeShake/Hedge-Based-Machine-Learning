@@ -33,9 +33,13 @@ reader can enter the pipeline at any stage (see [Reproducing Results](#reproduci
 | 3. Analysis | the analysis scripts listed below | `Outputs/` forecasts | CSVs in `overleaf/tables/`, `external_results/`, `validation_results/`, `loss_results/`, `fs_comparison/` |
 | 4. Manuscript outputs | `manuscript/generate_results_macros.py`, `manuscript/generate_post_review_outputs.py`, figure scripts, `manuscript/check_macros.py` | the CSVs from stage 3 | LaTeX macros and tables, figures in `overleaf/` |
 
-The engine forecasts (`Outputs/`, about 19 GB for Weinstock and CGMacros plus the external cohorts on the
-cluster) are not part of this repository. Stage 4 and the CSV-only parts of stage 3 run from the locked CSVs
-that are committed here, which is what `make check` uses.
+The engine forecasts (`Outputs/`, 94 GB uncompressed) are not part of this repository. They are archived on
+Zenodo, [doi:10.5281/zenodo.25109389](https://doi.org/10.5281/zenodo.25109389), as one `outputs_<folder>.tar.gz`
+per folder of `Outputs/` (about 27 GB in total) with a `SHA256SUMS.txt`. The archive does not include the
+OhioT1DM forecasts (`outputs_ohiot1dm.tar.gz`), which are under a data use agreement. To rebuild stage 3 from it,
+unpack the tarballs into `Outputs/` in the repository root (`for f in outputs_*.tar.gz; do tar -xzf "$f"; done`
+from inside `Outputs/`) after checking `sha256sum -c SHA256SUMS.txt`, then run `make paper`. Stage 4 and the
+CSV-only parts of stage 3 run from the locked CSVs that are committed here, which is what `make check` uses.
 
 ---
 
