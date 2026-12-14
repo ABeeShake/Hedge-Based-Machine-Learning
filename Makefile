@@ -35,7 +35,7 @@ ALL_COHORTS      := $(DEV_COHORTS) $(EXTERNAL)
 POST_REVIEW_OUT  := external_results/post_review
 
 .DEFAULT_GOAL := help
-.PHONY: post-review-a2 help all paper check lint format baseline-update env lock test \
+.PHONY: post-review-a2 post-review-a3-a6 help all paper check lint format baseline-update env lock test \
         data data-glucobench data-replication data-ohiot1dm-xml \
         simulate simulate-secondary postprocess \
         analysis analysis-dev analysis-external analysis-secondary analysis-loss post-review \
@@ -67,6 +67,7 @@ lock:  ## Re-resolve requirements.lock from requirements.txt, constrained to the
 test:  ## Core, engine and post-review unit tests (synthetic data only)
 	$(PY) tests/test_engine.py
 	$(PY) tests/test_post_review_synthetic.py
+	$(PY) tests/test_amendment_synthetic.py
 	$(PY) tests/test_core.py
 	$(PY) tests/test_entrypoints.py
 
@@ -210,6 +211,12 @@ post-review:  ## Post-review plan Sections 1-11 -> external_results/post_review/
 
 post-review-a2:  ## Amendment A2 (14 Dec 2026): calibrated-inference sensitivity analysis
 	$(PY) -m analysis.post_review calibration --out $(POST_REVIEW_OUT)
+
+post-review-a3-a6:  ## Amendment A3-A6 (14 Dec 2026), needs Outputs/ forecasts (VM): slurm/run_post_review_amendment.slurm
+	$(PY) -m analysis.post_review devmix_robust --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review windows_anchored --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review detector_variants --out $(POST_REVIEW_OUT)
+	$(PY) -m analysis.post_review compact_pool --out $(POST_REVIEW_OUT)
 
 # ───────────────────────────── figures ─────────────────────────────
 FIGURES := fig-volatility fig-rmse-vs-hbml fig-population fig-hypo-sweep fig-external-validation \

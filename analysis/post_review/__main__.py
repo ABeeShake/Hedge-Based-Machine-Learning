@@ -2,7 +2,8 @@
 import runpy
 import sys
 
-NAMES = ('calibration', 'comparisons', 'coverage', 'detector', 'devmix', 'errors_cost', 'provenance', 'windows_gaps')
+NAMES = ('calibration', 'compact_pool', 'comparisons', 'coverage', 'detector', 'detector_variants', 'devmix',
+         'devmix_robust', 'errors_cost', 'provenance', 'windows_anchored', 'windows_gaps')
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in NAMES:
