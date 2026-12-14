@@ -184,6 +184,14 @@ python3 -m simulation.run_simulation_chunk --condition_idx 23 --patient_ids 001 
 cat Outputs/weinstock/h-5hr/context-fullhr/forecasts/001_forecasts.meta.json   # fit_s_mean per expert
 ```
 
+**Re-running the cluster post-processing.** On 11 to 13 December 2026, `run_on_vm.sh` was re-run on the cluster
+against the existing `Outputs/` and compared with the locked tables in the manuscript repository. Every table
+matched within a relative 1e-9 except three: `hbml_ceg_comparison.csv` (Clarke percentages of the `HBML-FS`
+variant on Weinstock, moves of 0.01 to 0.1 percentage points), `regime_summary_table.csv` (relative difference
+below 4e-4) and `timings_summary.csv` (wall-clock times, which depend on the machine). The manuscript keeps the
+locked versions of these files; expect the same small differences, and no others, when you re-run the
+post-processing. The post-review, secondary and external-cohort tables are reproduced exactly.
+
 The external cohorts, the T1D replication, the post-review analyses and the loss-variant studies have their own
 jobs (`slurm/submit_external_pipeline.sh`, `slurm/submit_ohiot1dm_pipeline.sh`, `slurm/run_post_review*.slurm`,
 `slurm/run_loss_*.slurm`); adjust `--partition` for your cluster.
