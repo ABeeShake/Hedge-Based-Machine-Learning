@@ -1,0 +1,1 @@
+{"N": 12, "population_mean": 1.0613440863855808, "n_sim": 2000, "n_boot": 2000, "n_degenerate": 0, "fe_upper_pct90": 0.1375, "fe_lower_pct90": 0.0065, "fe_max_pct90": 0.1375, "fe_upper_t90": 0.1075, "fe_lower_t90": 0.003, "fe_max_t90": 0.1075, "fe_upper_boott90": 0.112, "fe_lower_boott90": 0.0055, "fe_max_boott90": 0.112}

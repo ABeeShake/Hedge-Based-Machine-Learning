@@ -50,6 +50,7 @@ Usage:  python -m analysis.post_review calibration [--n-sim 2000] [--n-boot 2000
 """
 import argparse
 import csv
+import json
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -332,7 +333,7 @@ def main():
     ap.add_argument("--n-boot", type=int, default=2000)
     ap.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--synthetic", action="store_true", help="software test on simulated data")
-    ap.add_argument("--configs", default=None, help="comma list of h:ctx to run (testing only)")
+    ap.add_argument("--configs", default=None, help="comma list of h:ctx to compute now (results cached; outputs are written once every cell is cached)")
     a = ap.parse_args()
     out_dir = a.out or os.path.join(a.results_root, "post_review")
     os.makedirs(out_dir, exist_ok=True)
@@ -343,20 +344,35 @@ def main():
         data = {ds: prc.load_external(a.results_root, ds) for ds in POOLED + ["hall", "dubosson"]}
         locked = locked_verdicts(a.results_root)
     configs = [(h, c) for h in prc.HORIZONS for c in prc.CONTEXTS]
-    if a.configs:
-        configs = [tuple(x.split(":")) for x in a.configs.split(",")]
     pops = {}
     for name, cohorts, stratified in POPULATIONS:
         for h, ctx in configs:
             pops[(name, h, ctx)] = (load_population(data, cohorts, h, ctx), stratified)
+    # Seeds come from the full, fixed cell order, so a cell's stream never depends on which cells run.
     cells = [(k, v) for k in pops for v in VARIANTS]
     seeds = np.random.SeedSequence(SEED).spawn(len(cells) + 1)
-    jobs = [(pops[k][0], pops[k][1], v, a.n_sim, a.n_boot, seeds[i]) for i, (k, v) in enumerate(cells)]
+    wanted = set(tuple(x.split(":")) for x in a.configs.split(",")) if a.configs else set(configs)
+    cache = os.path.join(out_dir, ("synthetic_" if a.synthetic else "") + "a2_cache")
+    os.makedirs(cache, exist_ok=True)
+
+    def cache_path(k, v):
+        return os.path.join(cache, f"{k[0]}_h{k[1]}_c{k[2]}_{v}_{a.n_sim}_{a.n_boot}.json")
+
+    todo = [i for i, (k, v) in enumerate(cells) if (k[1], k[2]) in wanted and not os.path.exists(cache_path(k, v))]
+    jobs = [(pops[cells[i][0]][0], pops[cells[i][0]][1], cells[i][1], a.n_sim, a.n_boot, seeds[i]) for i in todo]
     with ProcessPoolExecutor(max_workers=a.workers) as ex:
-        results = list(ex.map(simulate_cell, jobs, chunksize=1))
+        for i, r in zip(todo, ex.map(simulate_cell, jobs, chunksize=1)):
+            with open(cache_path(*cells[i]), "w") as f:
+                json.dump(r, f)
+            print(f"done {cells[i]}", flush=True)
+    missing = [c for c in cells if not os.path.exists(cache_path(*c))]
+    if missing:
+        print(f"{len(missing)} of {len(cells)} cells still to run; outputs are written when all are cached.")
+        return
     rows = []
-    for ((name, h, ctx), v), r in zip(cells, results):
-        rows.append(dict(population=name, horizon=h, context=ctx, variant=v, **r))
+    for k, v in cells:
+        with open(cache_path(k, v)) as f:
+            rows.append(dict(population=k[0], horizon=k[1], context=k[2], variant=v, **json.load(f)))
     chosen, sel = select_interval(rows)
     verdicts = observed_verdicts(pops, chosen, seeds[-1], locked)
     tag = "synthetic_" if a.synthetic else ""
