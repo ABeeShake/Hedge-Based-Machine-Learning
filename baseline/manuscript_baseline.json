@@ -281,6 +281,17 @@
   "PRBurdenRepPersistenceLatePctMin": "7",
   "PRBurdenWeinstockHBMLN": "197",
   "PRBurdenWeinstockHBMLNOverThree": "63",
+  "PRCalLimitPct": "6",
+  "PRCalNCells": "84",
+  "PRCalNSame": "84",
+  "PRCalPooledFiveMaxBootT": "14.5",
+  "PRCalPooledFiveMaxPct": "16.6",
+  "PRCalPooledFiveMinBootT": "10.4",
+  "PRCalPooledFiveMinPct": "11.2",
+  "PRCalPooledShortMaxBootT": "5.8",
+  "PRCalReselectPooledMax": "21.0",
+  "PRCalSmallMax": "31.8",
+  "PRCalSmallMin": "25.2",
   "PRCostARIMAInferMs": "0.85",
   "PRCostARIMARefitS": "0.76",
   "PRCostHBMLInferMs": "22.5",
@@ -738,12 +749,12 @@
   "WilcoxonPBHWeinstockThirtyMinFull": "\\ensuremath{3.0\\times10^{-7}}"
  },
  "meta": {
-  "code_commit": "cbb76eb",
+  "code_commit": "d9eba2c",
   "created": "2026-12-14",
-  "manuscript_commit": "71f6e0a",
-  "n_macros": 736,
+  "manuscript_commit": "239b5f7",
+  "n_macros": 747,
   "n_tables_csv": 5,
-  "n_tables_tex": 44
+  "n_tables_tex": 45
  },
  "tables_csv": {
   "tables/max_ceg.csv": "2407dec4c502d703d2b360c5f69d14a0fe5ac3efa9db64467c2debae6b523b32",
@@ -767,6 +778,7 @@
   "tables/table_pool_mechanism.tex": "3df5deb489a20227a159d625b0d8f86a943340d38750165db61429a1c1a5cdd3",
   "tables/table_population_comparison.tex": "e4b1fe734950d25c44e2760308e721bb53a7142b7c7bd79160e3beade06d2de1",
   "tables/table_pr_alignment.tex": "8c67eebdace2b257df623086af0601a36adc360df527edb3543d0a36e179b8d1",
+  "tables/table_pr_calibration.tex": "25c6a2cde19a2307b07eb2428601c6ca3cc2cbbdddd0908b86acb6883d860c4b",
   "tables/table_pr_compute.tex": "f746cf6f14ba73eee530e80113d41b6ba07ed31cf39f2889ec2c2363d71b4e88",
   "tables/table_pr_coverage.tex": "e9020ad2b97f14c124ebee834f3514f78f4b018d1b84e3c4164c66906f203dab",
   "tables/table_pr_deployable.tex": "921f56dad376de85d30edcfeda631f0fc8832f75f8302a13f6c5e08762bf8e2d",

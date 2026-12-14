@@ -92,6 +92,93 @@ def verdict_counts(df):
     return int(v.get("HBML better", 0)), int(v.get("comparator better", 0)), int(v.get("not distinguishable", 0))
 
 
+A2_POPS = ["pooled", "pooled_stratified", "azt1d", "ohiot1dm", "brist1d", "hall", "dubosson"]
+A2_LABEL = {"pooled": "Pooled T1D", "pooled_stratified": "Pooled T1D, stratified"}
+
+
+def a2_tables(cal, sel, ver, M, tdir):
+    """Amendment A2: calibration table and macros (from a2_calibration/selection/verdicts.csv)."""
+    p1 = lambda x: f"{100 * x:.1f}"
+    lk = cal[cal["variant"] == "locked"]
+    pooled = lk[lk["population"].str.startswith("pooled")]
+    pooled_all = cal[cal["population"].str.startswith("pooled")]
+    small = lk[lk["population"].isin(["ohiot1dm", "brist1d"])]
+    iv = ["pct90", "t90", "boott90"]
+    M.add("PRCalLimitPct", "6")
+    M.add("PRCalSelected", "none" if not sel["selected"].astype(str).eq("True").any()
+          else sel[sel["selected"].astype(str) == "True"].iloc[0]["interval"])
+    M.add("PRCalPooledMaxBootT", p1(pooled["fe_max_boott90"].max()))
+    M.add("PRCalPooledMaxT", p1(pooled["fe_max_t90"].max()))
+    short = pooled[pooled["horizon"] != "5"]
+    five = pooled[pooled["horizon"] == "5"]
+    M.add("PRCalPooledShortMaxBootT", p1(short["fe_max_boott90"].max()))
+    M.add("PRCalPooledFiveMinBootT", p1(five["fe_max_boott90"].min()))
+    M.add("PRCalPooledFiveMaxBootT", p1(five["fe_max_boott90"].max()))
+    M.add("PRCalPooledFiveMinPct", p1(five["fe_max_pct90"].min()))
+    M.add("PRCalPooledFiveMaxPct", p1(five["fe_max_pct90"].max()))
+    over = pooled[[f"fe_max_{k}" for k in iv]].max(axis=1) > 0.06
+    M.add("PRCalPooledNOverLimit", str(int(over.sum())))
+    M.add("PRCalPooledNOverLimitFive", str(int((over & (pooled["horizon"] == "5")).sum())))
+    M.add("PRCalPooledNCells", str(len(pooled)))
+    cm_small = small.groupby("population")[[f"fe_max_{k}" for k in iv]].max()
+    M.add("PRCalSmallMin", p1(cm_small.min().min()))
+    M.add("PRCalSmallMax", p1(cm_small.max().max()))
+    for var, name in (("reselect", "Reselect"), ("near_tie", "NearTie")):
+        g = pooled_all[pooled_all["variant"] == var].groupby("population")[[f"fe_max_{k}" for k in iv]].max()
+        M.add(f"PRCal{name}PooledMin", p1(g.min().min()))
+        M.add(f"PRCal{name}PooledMax", p1(g.max().max()))
+    lkv = ver["locked_equivalent"].astype(str)
+    same = np.ones(len(ver), bool)
+    for k in iv:
+        same &= ver[f"{k}_equivalent"].astype(str).to_numpy() == lkv.to_numpy()
+    M.add("PRCalNCells", str(len(ver)))
+    M.add("PRCalNSame", str(int(same.sum())))
+    M.add("PRCalNDegenerate", str(int(lk["n_degenerate"].sum())))
+    ver = ver.assign(same=same)
+
+    rows = []
+    for pop in A2_POPS:
+        for i, h in enumerate(["0.5", "2", "5"]):
+            sub = cal[(cal["population"] == pop) & (cal["horizon"] == h)]
+            L = sub[sub["variant"] == "locked"]
+            rs = sub[sub["variant"] == "reselect"]["fe_max_boott90"].max()
+            nt = sub[sub["variant"] == "near_tie"]["fe_max_boott90"].max()
+            vv = ver[(ver["population"] == pop) & (ver["horizon"] == h)]
+            rows.append([
+                A2_LABEL.get(pop, C_LABEL.get(pop, pop)) if i == 0 else "",
+                str(int(L["N"].iloc[0])) if i == 0 else "", H_LABEL[h],
+                " / ".join(p1(L[f"fe_max_{k}"].max()) for k in iv),
+                f"{p1(rs)} / {p1(nt)}",
+                " / ".join(p1(L[f"coverage_{k}"].min()) for k in iv),
+                " / ".join(p1(L[f"fs0_{k}"].max()) for k in ["bca95", "t95", "boott95"]),
+                f"{int(vv['same'].sum())}/{len(vv)}"])
+        rows.append("MID")
+    n_sim = int(cal["n_sim"].iloc[0])
+    table(os.path.join(tdir, "table_pr_calibration.tex"), "llcccccc",
+          ["Population", "$N$", "Horizon", "\\shortstack{False equivalence,\\\\max (\\%): pct / $t$ / boot-$t$}",
+           "\\shortstack{Boot-$t$: re-selection\\\\/ near tie (\\%)}",
+           "\\shortstack{90\\% coverage, min (\\%):\\\\pct / $t$ / boot-$t$}",
+           "\\shortstack{False superiority, max (\\%):\\\\BCa / $t$ / boot-$t$}", "\\shortstack{Verdicts\\\\= locked}"],
+          rows[:-1],
+          "\\textbf{Calibration of three equivalence intervals (post-review second round, amendment A2, registered on OSF "
+          "before the analysis was run).} Each observed distribution of $D_i = \\text{RMSE}_{i,\\text{best}} - "
+          "\\text{RMSE}_{i,\\text{HBML}}$ is treated as the population; " + f"{n_sim:,}".replace(",", "{,}") +
+          " samples of size $N$ are drawn (seed 2027) and three 90\\% intervals are computed: the locked percentile "
+          "bootstrap (pct), the paired $t$ interval and the studentized bootstrap-$t$ interval (2{,}000 resamples). False "
+          "equivalence: the population is shifted to mean $+1$ or $-1$~mg/dL and the share of samples whose 90\\% interval "
+          "lies inside $(-1, +1)$ is recorded (nominal 5\\%); the larger of the two is shown. False superiority: the "
+          "population is shifted to mean 0 and the share of 95\\% intervals excluding 0 is recorded (nominal 5\\%). "
+          "Each cell is the worst value over the four context lengths. Re-selection re-chooses each cohort's best expert in "
+          "every sample; near tie first gives each cohort's two best experts equal population means. Pooled T1D resamples "
+          "participants without stratification, as in the primary pooled analysis; stratified resamples within cohort. "
+          "Verdicts = locked: configurations (of four) in which all three intervals, applied to the observed data, give the "
+          "locked equivalence verdict. Decision rule fixed in the amendment: bootstrap-$t$, then paired $t$, is used as a "
+          "calibrated interval only if its largest pooled false-equivalence rate is at most 6\\%" +
+          ("; neither met it, so no interval is called calibrated." if not sel["selected"].astype(str).eq("True").any()
+           else "."),
+          "tab:pr_calibration")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -619,6 +706,12 @@ def main():
           "exceeds the preregistered 0.65/day ceiling at $\\theta = 70$~mg/dL (0.77/day) and rises monotonically to "
           "2.63/day at 90~mg/dL, no threshold within the registered range met the limit and DevRef is shown at 70~mg/dL descriptively.",
           "tab:pr_devref_curve")
+
+    # Amendment A2 (14 Dec 2026): calibrated-inference sensitivity analysis
+    a2p = os.path.join(pr, "a2_calibration.csv")
+    if os.path.exists(a2p):
+        a2_tables(read(a2p), read(os.path.join(pr, "a2_selection.csv")), read(os.path.join(pr, "a2_verdicts.csv")),
+                  M, tdir)
 
     # Macros are written last, after the tables, so that macros used by the new tables are kept; only macros that
     # the manuscript or its tables refer to are written.

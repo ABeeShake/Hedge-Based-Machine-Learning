@@ -35,7 +35,7 @@ ALL_COHORTS      := $(DEV_COHORTS) $(EXTERNAL)
 POST_REVIEW_OUT  := external_results/post_review
 
 .DEFAULT_GOAL := help
-.PHONY: help all paper check lint format baseline-update env lock test \
+.PHONY: post-review-a2 help all paper check lint format baseline-update env lock test \
         data data-glucobench data-replication data-ohiot1dm-xml \
         simulate simulate-secondary postprocess \
         analysis analysis-dev analysis-external analysis-secondary analysis-loss post-review \
@@ -207,6 +207,9 @@ post-review:  ## Post-review plan Sections 1-11 -> external_results/post_review/
 	[ ! -f brist1d/BrisT1D.zip ] || $(PY) -m analysis.post_review provenance --cohort brist1d --source brist1d/BrisT1D.zip --out $(POST_REVIEW_OUT)
 	[ ! -f ohiot1dm/OhioT1DM.zip ] || [ -z "$${OHIOT1DM_ZIP_PASSWORD:-}" ] || \
 	    $(PY) -m analysis.post_review provenance --cohort ohiot1dm --source ohiot1dm/OhioT1DM.zip --out $(POST_REVIEW_OUT)
+
+post-review-a2:  ## Amendment A2 (14 Dec 2026): calibrated-inference sensitivity analysis
+	$(PY) -m analysis.post_review calibration --out $(POST_REVIEW_OUT)
 
 # ───────────────────────────── figures ─────────────────────────────
 FIGURES := fig-volatility fig-rmse-vs-hbml fig-population fig-hypo-sweep fig-external-validation \
