@@ -144,6 +144,46 @@ def test_paths_and_seeds():
     assert Seeds.BOOTSTRAP == 42 and Seeds.ENGINE == 0 and Seeds.SECONDARY_SEEDS == (0, 1, 2)
 
 
+
+
+def test_calibration_intervals_equivariant_and_calibrated():
+    """A2 intervals: location equivariance (used for the shifted populations) and near-nominal t coverage."""
+    import numpy as np
+    from analysis.post_review import calibration as cal
+
+    rng = np.random.default_rng(0)
+    d = rng.normal(0.3, 1.0, 30)
+    strata = [np.arange(30)]
+    a = cal.intervals(d, strata, 400, np.random.default_rng(1))
+    b = cal.intervals(d + 2.5, strata, 400, np.random.default_rng(1))
+    for k in cal.INTERVALS90 + cal.INTERVALS95:
+        assert np.allclose(np.array(b[k]) - np.array(a[k]), 2.5)
+    assert cal.intervals(np.ones(10), [np.arange(10)], 100, rng) is None
+    # stratified with one stratum equals unstratified; with two strata the estimate is the weighted mean
+    two = [np.arange(12), np.arange(12, 30)]
+    c = cal.intervals(d, two, 400, np.random.default_rng(1))
+    assert np.isclose(c["est"], d.mean())
+    cover = sum(lo <= 0 <= hi for lo, hi in
+                (cal.intervals(rng.normal(0, 1, 25), [np.arange(25)], 50, rng, want_bca=False)["t90"] for _ in range(2000)))
+    assert 0.87 < cover / 2000 < 0.93
+
+
+def test_calibration_reselection_and_near_tie():
+    import numpy as np
+    from analysis.post_review import calibration as cal
+
+    rng = np.random.default_rng(0)
+    hb = rng.normal(20, 2, 20)
+    E = hb[:, None] + np.array([0.5, 1.0, 3, 3, 3, 3, 3]) + rng.normal(0, 0.1, (20, 7))
+    pop = cal.Population(E, hb, np.zeros(20, int))
+    assert pop.best[0] == 0
+    nt = pop.near_tie()
+    m = nt.E.mean(axis=0)
+    assert np.isclose(m[0], m[1]) and np.isclose(nt.mu, pop.mu)
+    idx = np.arange(20)
+    assert np.allclose(cal.sample_d(pop, idx, True), cal.sample_d(pop, idx, False))
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
