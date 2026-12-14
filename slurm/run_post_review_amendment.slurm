@@ -52,10 +52,14 @@ for ds in weinstock cgmacros hall dubosson azt1d ohiot1dm brist1d brist1d_15min;
         [ "$n" -gt 0 ] || { echo "MISSING forecasts: $d"; missing=1; }
     done; done
 done
+# Manuscript tables: ExpMethods/paths.py (overleaf/ or $HBML_OVERLEAF_DIR)
+TABLES=$("$PY" -c 'from ExpMethods import paths; print(paths.TABLES_DIR)')
+echo "manuscript tables: $TABLES"
 for f in "$OUT/devmix_weights.csv" "$OUT/s7_locked_thresholds.csv" "$OUT/s7_participant.csv" \
-         "$OUT/s11_compute_cost.csv" overleaf/tables/pool_mechanism_summary.csv overleaf/tables/rmse_participant.csv; do
+         "$OUT/s11_compute_cost.csv" "$TABLES/pool_mechanism_summary.csv" "$TABLES/rmse_participant.csv"; do
     [ -s "$f" ] || { echo "MISSING $f"; missing=1; }
 done
+[ -s "$TABLES/rmse_participant.csv" ] || echo "  -> clone or pull the manuscript repository into overleaf/, or set HBML_OVERLEAF_DIR"
 [ "$missing" -eq 0 ] || { echo "ERROR: inputs missing." >&2; exit 1; }
 
 echo "=== [2/6] Synthetic-data checks ($(date)) ==="
