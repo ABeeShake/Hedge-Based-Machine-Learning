@@ -11,7 +11,7 @@ class Seeds:
     POOL_MECH_FOLDS = 0        # participant CV folds for fixed convex weights (analysis/analyze_pool_mechanism.py)
     HYPO_BOOT = 7              # matched-FAR hypoglycaemia bootstraps and the post-review detector
     COVERAGE = 2026            # analysis/post_review/coverage.py simulation
-    CALIBRATION = 2027         # analysis/post_review/calibration.py (amendment A2)
+    CALIBRATION = 2027         # amendment of 14 Dec 2026: calibration.py (A2), devmix_robust.py (A3)
     TIMING = 0                 # synthetic data for timing the Hedge update
     SCALE_INVARIANCE = 42      # analysis/verify_scale_invariance.py
     PLOT_JITTER = 42           # point jitter in figures (no effect on any number)

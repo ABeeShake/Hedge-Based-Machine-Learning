@@ -1,1 +1,1 @@
-"""post_review analyses: calibration, comparisons, coverage, detector, devmix, errors_cost, provenance, windows_gaps. Run as python -m analysis.post_review <name> [args]."""
+"""post_review analyses: calibration, compact_pool, comparisons, coverage, detector, detector_variants, devmix, devmix_robust, errors_cost, provenance, windows_anchored, windows_gaps (amend_common: shared helpers for the amendment). Run as python -m analysis.post_review <name> [args]."""
