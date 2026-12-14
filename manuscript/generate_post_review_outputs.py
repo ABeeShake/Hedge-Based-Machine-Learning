@@ -10,9 +10,12 @@ rmse_participant.csv files and overleaf/tables/rmse_participant.csv. Writes:
   overleaf/tables/table_pr_devmix_weights.tex  fitted DevMix weights
   overleaf/tables/table_pr_selection.tex       re-selection bootstrap and simultaneous intervals
   overleaf/tables/table_pr_pooled_sensitivity.tex  Section 5 stratified & equal-cohort pooled sensitivity
-  overleaf/tables/table_pr_distribution.tex    participant-level distributions and interval coverage
+  overleaf/tables/table_pr_distribution.tex    participant-level distributions
+  overleaf/tables/table_pr_coverage.tex        interval coverage by cohort and horizon (Section 6)
   overleaf/tables/table_pr_detector.tex        locked-threshold detector
   overleaf/tables/table_pr_detector_counts.tex Section 7 full notification classification counts
+  overleaf/tables/table_pr_detector_burden.tex Section 7 notification burden: shares of all notifications and
+                                               per-participant rates (from s7_participant.csv)
   overleaf/tables/table_pr_devref_curve.tex    Section 7 DevRef Weinstock threshold curve (70-90 mg/dL)
   overleaf/tables/table_pr_episode_flow.tex    hypoglycaemia episode flow
   overleaf/images/main/fig_pr_participant_ecdf.pdf
@@ -114,6 +117,8 @@ def main():
     s5 = read(os.path.join(pr, "s5_pooled_sensitivity.csv"))
     s6 = read(os.path.join(pr, "s6_participant_distributions.csv"))
     covh = pd.read_csv(os.path.join(pr, "s6_coverage_headline.csv"))
+    covs = read(os.path.join(pr, "s6_coverage_simulation.csv"))
+    s7p = pd.read_csv(os.path.join(pr, "s7_participant.csv"), dtype={"id": str})
     s7c = pd.read_csv(os.path.join(pr, "s7_cohort_metrics.csv"))
     s7d = pd.read_csv(os.path.join(pr, "s7_paired_differences.csv"))
     s7t = pd.read_csv(os.path.join(pr, "s7_locked_thresholds.csv"))
@@ -208,6 +213,10 @@ def main():
     for _, r in covh.iterrows():
         M.add(f"PRCov{C_NAME[r['population']]}MinNinety", f"{100 * r['min_coverage_pct90']:.0f}")
         M.add(f"PRCov{C_NAME[r['population']]}MinBCa", f"{100 * r['min_coverage_bca95']:.0f}")
+    for _, r in covs.iterrows():
+        n = f"PRCov{C_NAME[r['population']]}{H_NAME[r['horizon']]}"
+        M.add(f"{n}Ninety", f"{100 * r['coverage_pct90']:.0f}")
+        M.add(f"{n}BCa", f"{100 * r['coverage_bca95']:.0f}")
     r = s6[(s6["cohort"] == "weinstock") & (s6["horizon"] == "5") & (s6["context"] == "full")].iloc[0]
     M.add("PRDistWeinstockFiveHourWorseOne", f"{100 * r['share_below_minus1']:.0f}")
     M.add("PRDistWeinstockFiveHourWorseTwo", f"{100 * r['share_below_minus2']:.0f}")
@@ -281,7 +290,9 @@ def main():
           "$\\text{RMSE}_{\\text{comparator}} - \\text{RMSE}_{\\text{HBML}}$ (mg/dL; positive favors HBML) with BCa 95\\% "
           "interval; pooled T1D estimates resample participants within cohort. DevMix: one fixed convex mixture per "
           "horizon and context fitted on Weinstock and CGMacros (participant-equal weights; $N=241$ at 30 min, $N=239$ "
-          "at 2 h and 5 h) and applied unchanged, including the descriptive BrisT1D 15-minute stratum. "
+          "at 2 h and 5 h) and applied unchanged, including the descriptive BrisT1D 15-minute stratum. DevMix minimizes "
+          "participant-averaged squared error, which weights participants with larger errors more than the RMSE endpoint "
+          "does, and is one specific development-trained mixture, not fixed mixtures in general. "
           f"DevRef: the expert with the lowest participant-averaged development RMSE ({devref_by_ctx}); parenthetical "
           "counts show configurations meeting bootstrap TOST equivalence within $\\pm 1$~mg/dL. "
           "Last column: configurations (of 12) whose 95\\% interval lies above zero, below zero, or includes zero. "
@@ -436,12 +447,34 @@ def main():
           rows,
           "\\textbf{Participant-level differences from the hindsight-best expert (post-review), full history.} "
           "$D_i = \\text{RMSE}_{i,\\text{best}} - \\text{RMSE}_{i,\\text{HBML}}$ (mg/dL; negative = HBML worse for that "
-          "participant). Coverage of bootstrap intervals for the mean, simulated by resampling each observed distribution "
-          "(2{,}000 samples of size $N$, 2{,}000 resamples each, seed 2026), lowest over horizons: "
-          + "; ".join(f"{C_LABEL[r['population']]} ($N={int(r['N'])}$) {100 * r['min_coverage_pct90']:.0f}\\% for the 90\\% "
-                      f"percentile interval used by the TOST and {100 * r['min_coverage_bca95']:.0f}\\% for the BCa 95\\% interval"
-                      for _, r in covh.iterrows()) + ".",
+          "participant). Coverage of the bootstrap intervals for the mean, by cohort and horizon, is in Supplementary "
+          "Table~\\ref{tab:pr_coverage}.",
           "tab:pr_distribution")
+
+    # Section 6: coverage by cohort and horizon (all rows of s6_coverage_simulation.csv)
+    rows = []
+    for pop in ["dubosson", "ohiot1dm", "brist1d", "azt1d", "pooled"]:
+        sub = covs[covs["population"] == pop]
+        for i, (_, r) in enumerate(sub.iterrows()):
+            ns = int(r["n_sim"])
+            se = lambda p: 100 * np.sqrt(p * (1 - p) / ns)
+            rows.append([C_LABEL[pop] if i == 0 else "",
+                         str(int(r["N"])) if i == 0 else "", H_LABEL[r["horizon"]], f2(r["population_mean"]),
+                         f"{100 * r['coverage_pct90']:.1f} ({se(r['coverage_pct90']):.1f})",
+                         f"{100 * r['coverage_bca95']:.1f} ({se(r['coverage_bca95']):.1f})",
+                         f"{int(r['n_bca_computed']):,}/{ns:,}".replace(",", "{,}")])
+        rows.append("MID")
+    table(os.path.join(tdir, "table_pr_coverage.tex"), "lcccccc",
+          ["Cohort", "$N$", "Horizon", "\\shortstack{Population\\\\mean $D$}", "\\shortstack{90\\% percentile\\\\coverage (SE), \\%}",
+           "\\shortstack{BCa 95\\%\\\\coverage (SE), \\%}", "\\shortstack{BCa\\\\computed}"], rows[:-1],
+          "\\textbf{Coverage of the bootstrap intervals for the mean (post-review, plan Section~6), full history.} Each "
+          "observed distribution of $D_i = \\text{RMSE}_{i,\\text{best}} - \\text{RMSE}_{i,\\text{HBML}}$ (mg/dL) is "
+          "treated as the population, with each cohort's hindsight-best expert held fixed; 2{,}000 samples of size $N$ are "
+          "drawn and the 90\\% percentile interval behind the TOST and the BCa 95\\% interval (2{,}000 resamples each, "
+          "seed 2026) are checked for the population mean. SE: Monte Carlo standard error. A sample with all $D_i$ equal "
+          "would count as not covering; none occurred (BCa computed in every sample). Pooled T1D resamples participants "
+          "without stratifying by cohort, as in the primary pooled analysis.",
+          "tab:pr_coverage")
 
     rows = []
     for c in ["weinstock", "cgmacros"] + EXT:
@@ -475,8 +508,8 @@ def main():
           "$h+30$ minutes, matched one-to-one; sensitivity = detected/evaluable episodes; PPV = early true/(early true + false); "
           "false notifications per day of follow-up with forecasts. Differences: participant-clustered bootstrap (2{,}000 "
           "resamples, seed 7). Weinstock set the thresholds and CGMacros is descriptive. "
-          f"$^\\dagger$DevRef (\\texttt{{{s7t[s7t.detector == 'DevRef'].iloc[0]['devref_expert']}}}) had no admissible "
-          f"threshold ({dr70['false_per_day']:.2f} false notifications per day at 70~mg/dL); it is shown at 70~mg/dL, "
+          f"$^\\dagger$DevRef (\\texttt{{{s7t[s7t.detector == 'DevRef'].iloc[0]['devref_expert']}}}) had no threshold "
+          f"within 70--90~mg/dL meeting the limit ({dr70['false_per_day']:.2f} false notifications per day at 70~mg/dL); it is shown at 70~mg/dL, "
           "descriptively (deviation recorded on OSF before any external cohort was scored).",
           "tab:pr_detector")
 
@@ -522,6 +555,46 @@ def main():
           "alongside follow-up days with forecasts available.",
           "tab:pr_detector_counts")
 
+    # Section 7: notification burden (shares of all notifications; per-participant notification rates)
+    b_rows = []
+    for c in ["weinstock", "cgmacros"] + EXT:
+        if b_rows:
+            b_rows.append("MID")
+        for d in ("HBML", "Persistence", "DevRef"):
+            g = s7p[(s7p["cohort"] == c) & (s7p["detector"] == d)]
+            tot = g["n_notifications"].sum()
+            rate = g["n_notifications"] / g["days"]
+            sh = {k: g[k].sum() / tot for k in ("early_true", "duplicate_true", "late", "unassessable", "false")}
+            per_day = tot / g["days"].sum()
+            if d != "DevRef":
+                n = f"PRBurden{C_NAME[c]}{d}"
+                M.add(f"{n}PerDay", f"{per_day:.2f}")
+                for k, nm in (("early_true", "Early"), ("late", "Late")):
+                    M.add(f"{n}{nm}Pct", f"{100 * sh[k]:.0f}")
+                M.add(f"{n}NOverThree", int((rate > 3).sum()))
+                M.add(f"{n}N", len(g))
+            name = {"DevRef": "DevRef$^\\dagger$"}.get(d, d)
+            b_rows.append([C_LABEL[c] if d == "HBML" else "", name, f"{per_day:.2f}",
+                           *(f"{100 * sh[k]:.0f}" for k in ("early_true", "duplicate_true", "late", "unassessable", "false")),
+                           f"{rate.median():.2f} / {rate.quantile(0.9):.2f} / {rate.max():.2f}", str(int((rate > 3).sum()))])
+    for d in ("HBML", "Persistence"):
+        late = [M._items[f"PRBurden{C_NAME[c]}{d}LatePct"] for c in REP if c != "brist1d_15min"]
+        late = [int(x) for x in late]
+        M.add(f"PRBurdenRep{d}LatePctMin", min(late))
+        M.add(f"PRBurdenRep{d}LatePctMax", max(late))
+    table(os.path.join(tdir, "table_pr_detector_burden.tex"), "llcccccccc",
+          ["Cohort", "Detector", "\\shortstack{Notifications\\\\per day}", "\\shortstack{Early\\\\true (\\%)}",
+           "\\shortstack{Dupli-\\\\cate (\\%)}", "Late (\\%)", "\\shortstack{Unasses-\\\\sable (\\%)}", "False (\\%)",
+           "\\shortstack{Per participant per day\\\\median / 90th pct / max}", "\\shortstack{Participants\\\\$>3$/day}"], b_rows,
+          "\\textbf{Notification burden of the chronological detector (post-review, plan Section~7).} All notifications "
+          "issued at the Weinstock-locked thresholds (counts in Supplementary Table~\\ref{tab:pr_detector_counts}), per day "
+          "with forecasts available, and the share of all notifications in each class. Event PPV in Supplementary "
+          "Table~\\ref{tab:pr_detector} excludes duplicate, late and unassessable notifications, so it is not the share of "
+          "notifications that gave early warning; that share is the early-true column. Late notifications were issued "
+          "after episode onset and may still be useful. Last two columns: distribution over participants of each "
+          "participant's notifications per day. $^\\dagger$DevRef at the 70~mg/dL descriptive fallback.",
+          "tab:pr_detector_burden")
+
     # Section 7 deviation: DevRef Weinstock threshold curve (70-90 mg/dL) in compact 2-column-group layout
     dr_c = s7curve[s7curve["detector"] == "DevRef"].sort_values("theta").reset_index(drop=True)
     left_c, right_c = dr_c.iloc[:11].reset_index(drop=True), dr_c.iloc[11:].reset_index(drop=True)
@@ -544,7 +617,7 @@ def main():
           "plan Section~7 and 30 November 2026 OSF deviation).} Pooled Weinstock false notifications per day, pre-onset "
           "sensitivity ($\\ge 5$ and $\\ge 15$~min, \\%), and event PPV (\\%). Because the false-notification rate already "
           "exceeds the preregistered 0.65/day ceiling at $\\theta = 70$~mg/dL (0.77/day) and rises monotonically to "
-          "2.63/day at 90~mg/dL, no admissible threshold existed and DevRef is shown at 70~mg/dL descriptively.",
+          "2.63/day at 90~mg/dL, no threshold within the registered range met the limit and DevRef is shown at 70~mg/dL descriptively.",
           "tab:pr_devref_curve")
 
     # Macros are written last, after the tables, so that macros used by the new tables are kept; only macros that
@@ -747,9 +820,16 @@ def sections_8_11(R, tdir, M):
               "($(t - 288)/288$ days, plan Section~12); a participant enters a window with $\\ge 72$ targets there. "
               "Best expert: the whole-record hindsight-best expert. Frozen personal weights are fitted on each "
               "participant's first 288 scored targets and compared with HBML on later targets only (inline $n$ shown "
-              "when fewer participants qualify than in $N$). Windows with fewer than five participants show the estimate only.",
+              "when fewer participants qualify than in $N$). Windows with fewer than five participants show the estimate only. "
+              "Row 288 marks the end of burn-in only when the first day has no missing slots; the engine starts forecasting "
+              "at each participant's 288th real reading, which is later when the first day has gaps. Weinstock and CGMacros "
+              "DevMix rows are in-sample (DevMix was fitted on these participants).",
               f"tab:pr_windows_{H_NAME[h].lower()}")
 
+    n_tr_w = int(tr[(tr["cohort"] == "weinstock") & (tr["horizon"] == "0.5")].iloc[0]["n"])
+    s6 = read(os.path.join(pr, "s6_participant_distributions.csv"))
+    s6 = s6[s6["context"] == "full"]
+    n_all_w = int(s6[(s6["cohort"] == "weinstock") & (s6["horizon"] == "0.5")].iloc[0]["n"])
     rows = []
     for _, r in tr.iterrows():
         rows.append([C_LABEL[r["cohort"]], H_LABEL[r["horizon"]], f"{int(r['n'])}", f"\\texttt{{{r['truncated_best']}}}",
@@ -758,11 +838,14 @@ def sections_8_11(R, tdir, M):
     table(os.path.join(tdir, "table_pr_truncation.tex"), "llcccccc",
           ["Cohort", "Horizon", "$N$", "\\shortstack{Best expert\\\\(truncated)}", "\\shortstack{Best expert\\\\(whole record)}",
            "\\shortstack{$D$ [95\\% CI]}", "$p_{\\mathrm{TOST}}$", "\\shortstack{Participants\\\\HBML better/worse}"], rows,
-          "\\textbf{Records truncated to the first 3 days after burn-in (post-review, exploratory), full history.} Every record "
+          "\\textbf{Records truncated to the first 3 days of the 5-minute grid after row 288 (post-review, exploratory), full history.} Every record "
           "except Dubosson was restricted to scored targets in $[0, 3)$ days counted from grid row 288 (plan Section~12), "
           "matching Dubosson's typical feedback; participants need $\\ge 288$ scored targets in that window. "
           "$D = \\text{RMSE}_{\\text{best}} - \\text{RMSE}_{\\text{HBML}}$ against the best expert re-selected on the "
-          "truncated data; bootstrap TOST within $\\pm 1$~mg/dL. Forecasts are causal, so they equal those of truncated runs.",
+          "truncated data; bootstrap TOST within $\\pm 1$~mg/dL. Forecasts are causal, so they equal those of truncated runs. "
+          "Row 288 precedes the end of burn-in (the 288th real reading) when the first day has gaps, and the inclusion "
+          f"rule changes which participants are compared (for example {n_tr_w} of {n_all_w} in Weinstock at 30 minutes), so "
+          "post-burn-in exposure is not exactly matched across cohorts.",
           "tab:pr_truncation")
 
     rows = []
