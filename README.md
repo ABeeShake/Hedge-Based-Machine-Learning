@@ -35,8 +35,8 @@ reader can enter the pipeline at any stage (see [Reproducing Results](#reproduci
 
 The engine forecasts (`Outputs/`, 94 GB uncompressed) are not part of this repository. They are archived on
 Zenodo, [doi:10.5281/zenodo.25109389](https://doi.org/10.5281/zenodo.25109389), as one `outputs_<folder>.tar.gz`
-per folder of `Outputs/` (about 27 GB in total) with a `SHA256SUMS.txt`. The archive does not include the
-OhioT1DM forecasts (`outputs_ohiot1dm.tar.gz`), which are under a data use agreement. To rebuild stage 3 from it,
+per folder of `Outputs/` (about 27 GB in total) with a `SHA256SUMS.txt`; the OhioT1DM forecasts are included
+with the approval of the data owners. To rebuild stage 3 from it,
 unpack the tarballs into `Outputs/` in the repository root (`for f in outputs_*.tar.gz; do tar -xzf "$f"; done`
 from inside `Outputs/`) after checking `sha256sum -c SHA256SUMS.txt`, then run `make paper`. Stage 4 and the
 CSV-only parts of stage 3 run from the locked CSVs that are committed here, which is what `make check` uses.
