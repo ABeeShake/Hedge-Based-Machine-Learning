@@ -22,7 +22,8 @@ rmse_participant.csv files and overleaf/tables/rmse_participant.csv. Writes:
   and, when Sections 8-11 outputs exist: table_pr_windows_{thirtymin,twohour,fivehour}.tex,
   table_pr_truncation.tex, table_pr_gaps.tex, table_pr_range_errors.tex, table_pr_compute.tex,
   and (when s10_prov_summary.csv exists) table_pr_provenance.tex, table_pr_provenance_rescore.tex,
-  table_pr_alignment.tex
+  table_pr_alignment.tex; amendment A2: table_pr_calibration.tex; amendment A3-A6: table_pr_devmix_robust.tex,
+  table_pr_windows_anchored.tex, table_pr_detector_variants.tex, table_pr_compact_pool.tex
 
 Usage: python3 -m manuscript.generate_post_review_outputs [--root .] [--out-root .]
 """
@@ -177,6 +178,197 @@ def a2_tables(cal, sel, ver, M, tdir):
           ("; neither met it, so no interval is called calibrated." if not sel["selected"].astype(str).eq("True").any()
            else "."),
           "tab:pr_calibration")
+
+
+A36_COHORTS = ["hall", "dubosson", "azt1d", "ohiot1dm", "brist1d", "pooled"]
+A5_COHORTS = ["weinstock", "hall", "dubosson", "azt1d", "ohiot1dm", "brist1d", "cgmacros"]
+A5_VARIANTS = [("registered", "Registered"), ("window30", "30-min window"), ("consensus", "Consensus episodes"),
+               ("combined", "Combined")]
+
+
+def a3_a6_tables(pr, M, tdir):
+    """Amendment A3-A6 (14 Dec 2026): DevMix objectives, re-anchored windows, detector variants, compact pool."""
+    a3 = read(os.path.join(pr, "a3_devmix_comparison.csv"))
+    a3w = read(os.path.join(pr, "a3_devmix_weights.csv"))
+    a4t = read(os.path.join(pr, "a4_truncation.csv"))
+    a4w = read(os.path.join(pr, "a4_windows.csv"))
+    a5 = pd.read_csv(os.path.join(pr, "a5_cohort_metrics.csv"))
+    a5d = pd.read_csv(os.path.join(pr, "a5_paired_differences.csv"))
+    a6 = read(os.path.join(pr, "a6_comparison.csv"))
+    a6p = pd.read_csv(os.path.join(pr, "a6_pool.csv"))
+    lab = lambda c: A2_LABEL.get(c, C_LABEL.get(c, c))
+    p1 = lambda x: f"{100 * x:.1f}"
+    p0 = lambda x: f"{100 * abs(x):.0f}"
+
+    # ---------------------------------------------------------------- A3: DevMix objectives
+    variants = [("DevMix", "Registered"), ("DevMix-balanced", "Balanced"), ("DevMix-RMSE", "RMSE")]
+    ext = a3[a3["role"] == "external"]
+    pooled = ext[ext["cohort"] == "pooled"]
+    for v, name in variants:
+        b, c, n = verdict_counts(ext[ext["variant"] == v])
+        M.add(f"PRAmdDevMix{name}NBetter", str(b))
+        M.add(f"PRAmdDevMix{name}NWorse", str(c))
+        M.add(f"PRAmdDevMix{name}NTie", str(n))
+        pb, pc, pn = verdict_counts(pooled[pooled["variant"] == v])
+        M.add(f"PRAmdDevMix{name}PooledNBetter", str(pb))
+        M.add(f"PRAmdDevMix{name}PooledNTie", str(pn))
+        M.add(f"PRAmdDevMix{name}PooledNWorse", str(pc))
+        pf = pooled[(pooled["variant"] == v) & (pooled["context"] == "full")]["mean_diff"]
+        M.add(f"PRAmdDevMix{name}PooledFullMin", f"{pf.min():.2f}")
+        M.add(f"PRAmdDevMix{name}PooledFullMax", f"{pf.max():.2f}")
+    M.add("PRAmdDevMixNConfigs", str(len(pooled[pooled["variant"] == "DevMix"])))
+    M.add("PRAmdDevMixNExt", str(len(ext[ext["variant"] == "DevMix"])))
+    M.add("PRAmdDevMixMaxWeightSD", f"{a3w[[c for c in a3w if c.startswith('sd_')]].max().max():.2f}")
+    rows = []
+    for c in A36_COHORTS:
+        for i, h in enumerate(["0.5", "2", "5"]):
+            r = [lab(c) if i == 0 else "", H_LABEL[h]]
+            for v, _ in variants:
+                s = a3[(a3["variant"] == v) & (a3["cohort"] == c) & (a3["horizon"] == h) & (a3["context"] == "full")]
+                s = s.iloc[0]
+                r.append(ci(s["mean_diff"], s["ci95_low"], s["ci95_high"]))
+            rows.append(r)
+        rows.append("MID")
+    wf = a3w[a3w["context"] == "full"]
+    eff = "; ".join(f"{H_LABEL[h]}: " + " / ".join(f"{wf[(wf['variant'] == v) & (wf['horizon'] == h)]['effective_n'].iloc[0]:.1f}"
+                                                   for v, _ in variants) for h in ["0.5", "2", "5"])
+    table(os.path.join(tdir, "table_pr_devmix_robust.tex"), "llccc",
+          ["Cohort", "Horizon", "DevMix (registered)", "DevMix-balanced", "DevMix-RMSE"], rows[:-1],
+          "\\textbf{DevMix under three fitting objectives (post-review second round, amendment A3, registered on OSF "
+          "before the analysis was run).} Full-history mean paired difference $D = \\text{RMSE}_{\\text{DevMix}} - "
+          "\\text{RMSE}_{\\text{HBML}}$ (mg/dL; positive favors HBML) with BCa 95\\% intervals (pooled: stratified by "
+          "cohort). Registered: the original objective, the mean over development participants of each "
+          "participant's mean squared error. Balanced: Weinstock and CGMacros each carry half the weight. RMSE: the mean "
+          "over participants of each participant's RMSE, the paper's endpoint. Weights are fitted once on the development "
+          "cohorts and applied unchanged. Effective number of experts ($1/\\sum w_k^2$), registered / balanced / RMSE, "
+          f"{eff}. Across the {len(ext[ext['variant'] == 'DevMix'])} external cohort-configurations (all four contexts), "
+          "HBML was better / DevMix better / not distinguishable in "
+          + "; ".join(f"{name if name == 'RMSE' else name.lower()} " + "/".join(str(x) for x in verdict_counts(ext[ext['variant'] == v]))
+                      for v, name in variants) + ".",
+          "tab:pr_devmix_robust")
+
+    # ---------------------------------------------------------------- A4: re-anchored windows
+    old = read(os.path.join(pr, "s8_windows.csv"))
+    new = a4w[(a4w["sample"] == "all") & (a4w["clock"] == "origin")]
+    m = new.merge(old, on=["cohort", "horizon", "window", "comparator"], suffixes=("", "_old"))
+    M.add("PRAmdWinEarlyMaxShift", f"{(m[m['window'] == '0-3d']['mean_diff'] - m[m['window'] == '0-3d']['mean_diff_old']).abs().max():.2f}")
+    tr = a4t[a4t["version"] != "reference"]
+    R = int(a4t[a4t["version"] == "reference"]["dubosson_median_revealed"].iloc[0])
+    M.add("PRAmdTruncR", str(R))
+    five = tr[tr["horizon"] == "5"]
+    M.add("PRAmdTruncFiveNWorse", str(int((five["ci95_high"] < 0).sum())))
+    M.add("PRAmdTruncFiveN", str(len(five)))
+    thirty = tr[tr["horizon"] == "0.5"]
+    M.add("PRAmdTruncThirtyNEquiv", str(int(thirty["equivalent"].astype(str).eq("True").sum())))
+    M.add("PRAmdTruncThirtyN", str(len(thirty)))
+    v1, v2 = "first 3 days from first origin", "first R revealed losses (R = Dubosson median)"
+    rows = []
+    for c in ["weinstock", "cgmacros", "hall", "azt1d", "ohiot1dm", "brist1d"]:
+        for i, h in enumerate(["0.5", "2", "5"]):
+            r = [lab(c) if i == 0 else "", H_LABEL[h]]
+            for v in (v1, v2):
+                s = tr[(tr["cohort"] == c) & (tr["horizon"] == h) & (tr["version"] == v)].iloc[0]
+                eq = "yes" if str(s["equivalent"]) == "True" else "no"
+                r += [f"{int(s['n'])}", s["truncated_best"], ci(s["mean_diff"], s["ci95_low"], s["ci95_high"]), eq]
+            rows.append(r)
+        rows.append("MID")
+    table(os.path.join(tdir, "table_pr_windows_anchored.tex"), "llcccc|cccc",
+          ["Cohort", "Horizon", "$N$", "Best", "$D$ [95\\% CI]", "TOST", "$N$", "Best", "$D$ [95\\% CI]", "TOST"],
+          rows[:-1],
+          "\\textbf{Early-record performance with windows re-anchored to the first forecast (post-review second round, "
+          "amendment A4, registered on OSF before the analysis was run).} Left: the first 3 days counted from each "
+          "participant's first forecast origin (the slot of the 288th real reading) rather than from the start of the "
+          f"grid. Right: the first $R = {R}$ revealed losses, the Dubosson median, so that every cohort is compared over "
+          "the same amount of feedback. $D = \\text{RMSE}_{\\text{best}} - \\text{RMSE}_{\\text{HBML}}$ (mg/dL; positive "
+          "favors HBML), where Best is the hindsight-best expert over the truncated record; BCa 95\\% intervals; TOST: "
+          "90\\% percentile interval inside $\\pm 1$~mg/dL. Participants with no scored target in the window are excluded. "
+          "Re-anchoring changed no 0--3-day difference in the elapsed-time window analysis by more than "
+          "\\PRAmdWinEarlyMaxShift~mg/dL.",
+          "tab:pr_windows_anchored")
+
+    # ---------------------------------------------------------------- A5: detector variants
+    t1d = ["hall", "azt1d", "ohiot1dm", "brist1d"]
+    dd = a5d[a5d["cohort"].isin(t1d)]
+    ls = dd[dd["metric"] == "late_or_short15_share"]["diff_persistence_minus_hbml"]
+    M.add("PRAmdDetLateDiffMin", p0(ls.max()))
+    M.add("PRAmdDetLateDiffMax", p0(ls.min()))
+    ap = dd[dd["metric"] == "actionable_ppv15"]
+    M.add("PRAmdDetActPPVNLower", str(int((ap["ci95_high"] < 0).sum())))
+    M.add("PRAmdDetActPPVN", str(len(ap)))
+    fp = dd[(dd["metric"] == "false_per_day") & (dd["cohort"] != "ohiot1dm")]["diff_persistence_minus_hbml"]
+    M.add("PRAmdDetFalseDiffMin", f"{fp.min():.2f}")
+    M.add("PRAmdDetFalseDiffMax", f"{fp.max():.2f}")
+    rows = []
+    for c in A5_COHORTS:
+        for i, (v, vl) in enumerate(A5_VARIANTS):
+            s = a5[(a5["cohort"] == c) & (a5["variant"] == v)].set_index("detector")
+            r = [lab(c) + (" (desc.)" if c == "cgmacros" else "") if i == 0 else "", vl]
+            for k, f in (("sens_w15", p1), ("actionable_ppv15", p1), ("late_or_short15_share", p1),
+                         ("false_per_day", lambda x: f"{x:.2f}")):
+                r.append(f"{f(s.loc['HBML', k])} / {f(s.loc['Persistence', k])}")
+            rows.append(r)
+        rows.append("MID")
+    thr = a5[a5["variant"] == "registered"].drop_duplicates("detector").set_index("detector")["theta"]
+    table(os.path.join(tdir, "table_pr_detector_variants.tex"), "llcccc",
+          ["Cohort", "Variant", "Sens.\\ $\\ge$15 min (\\%)", "Actionable PPV (\\%)", "Late or short (\\%)",
+           "False/day"], rows[:-1],
+          "\\textbf{Detector definitions fixed by the second-round amendment (amendment A5, registered on OSF before the "
+          "analysis was run).} Each cell is HBML / \\texttt{Persistence} at the Weinstock-locked thresholds "
+          f"({thr['HBML']:.0f} and {thr['Persistence']:.0f}~mg/dL), 30-minute horizon, full history. Intended action: "
+          "a confirmatory glucose check and 15~g of carbohydrate; a notification is actionable if it precedes an "
+          "evaluable episode by at least 15~minutes. Registered: the Section~7 definitions (credit window $h+30$~min, "
+          "episodes merged as in Section~7). 30-min window: credit window $(s, s+h]$. Consensus episodes: episodes "
+          "start after at least 15~minutes below 70~mg/dL and end after at least 15~minutes at or above 70~mg/dL "
+          "(international consensus). Combined: both changes. Sensitivity: evaluable episodes warned at least "
+          "15~minutes ahead. Actionable PPV: actionable notifications over all early-true and false notifications. "
+          "Late or short: notifications issued inside an episode or less than 15~minutes before onset, as a share of all "
+          "notifications. CGMacros is descriptive. Paired differences with participant-clustered bootstrap intervals "
+          "(2{,}000 resamples, seed 7) are in \\texttt{a5\\_paired\\_differences.csv}.",
+          "tab:pr_detector_variants")
+
+    # ---------------------------------------------------------------- A6: compact pool
+    removed = a6p[~a6p["in_compact_pool"].astype(str).eq("True")]["expert"].tolist()
+    M.add("PRAmdCompactRemoved", ", ".join(f"\\texttt{{{e}}}" for e in removed))
+    e6 = a6[a6["role"] == "external"]
+    sv = e6[e6["comparator"] == "seven-expert HBML"]
+    b, w, n = verdict_counts(sv)
+    M.add("PRAmdCompactNBetter", str(b))
+    M.add("PRAmdCompactNWorse", str(w))
+    M.add("PRAmdCompactN", str(len(sv)))
+    ps = sv[sv["cohort"] == "pooled"]["mean_diff"]
+    M.add("PRAmdCompactPooledMin", f"{ps.min():.2f}")
+    M.add("PRAmdCompactPooledMax", f"{ps.max():.2f}")
+    be = e6[e6["comparator"] == "hindsight-best expert"]
+    bb, bc, bn = verdict_counts(be)
+    M.add("PRAmdCompactBestNBetter", str(bb))
+    M.add("PRAmdCompactBestNWorse", str(bc))
+    M.add("PRAmdCompactBestNTie", str(bn))
+    rows = []
+    for c in A36_COHORTS:
+        for i, h in enumerate(["0.5", "2", "5"]):
+            r = [lab(c) if i == 0 else "", H_LABEL[h]]
+            for comp in ("seven-expert HBML", "hindsight-best expert"):
+                s = a6[(a6["cohort"] == c) & (a6["horizon"] == h) & (a6["context"] == "full") & (a6["comparator"] == comp)].iloc[0]
+                r.append(ci(s["mean_diff"], s["ci95_low"], s["ci95_high"]))
+                if comp == "hindsight-best expert":
+                    r.append("per cohort" if c == "pooled" else str(s["best_expert"]))
+            rows.append(r)
+        rows.append("MID")
+    cost = pd.read_csv(os.path.join(pr, "a6_cost.csv")).set_index("approach")
+    table(os.path.join(tdir, "table_pr_compact_pool.tex"), "llccc",
+          ["Cohort", "Horizon", "vs seven-expert HBML", "vs best expert", "Best expert"], rows[:-1],
+          "\\textbf{HBML with a compact expert pool (post-review second round, amendment A6, registered on OSF before "
+          "the analysis was run).} The pool rule fixed in the amendment removes every expert whose removal lowered "
+          "development RMSE at every horizon in both development cohorts (Supplementary Table~\\ref{tab:pool_mechanism}); "
+          f"it removed {', '.join(chr(92) + 'texttt{' + e + '}' for e in removed)}. Full-history mean paired difference "
+          "$D = \\text{RMSE}_{\\text{comparator}} - \\text{RMSE}_{\\text{compact HBML}}$ (mg/dL; positive favors the "
+          "compact pool) with BCa 95\\% intervals (pooled: stratified by cohort). Across the "
+          f"{len(sv)} external cohort-configurations (all four contexts) the compact pool was better than the "
+          f"seven-expert pool in {b}, worse in {w} and not distinguishable in {n}; against the hindsight-best expert it "
+          f"was better in {bb}, worse in {bc} and not distinguishable in {bn}. The removed expert costs almost nothing, so the "
+          f"cost per forecast ({cost.loc['HBML (compact pool)', 'inference_s_per_forecast']:.3f}~s) and per daily refit "
+          f"({cost.loc['HBML (compact pool)', 'refit_s_per_day']:.2f}~s) are those of the seven-expert pool to the precision shown.",
+          "tab:pr_compact_pool")
 
 
 def main():
@@ -712,6 +904,10 @@ def main():
     if os.path.exists(a2p):
         a2_tables(read(a2p), read(os.path.join(pr, "a2_selection.csv")), read(os.path.join(pr, "a2_verdicts.csv")),
                   M, tdir)
+
+    # Amendment A3-A6 (14 Dec 2026): run on the VM (slurm/run_post_review_amendment.slurm)
+    if os.path.exists(os.path.join(pr, "a3_devmix_comparison.csv")):
+        a3_a6_tables(pr, M, tdir)
 
     # Macros are written last, after the tables, so that macros used by the new tables are kept; only macros that
     # the manuscript or its tables refer to are written.
