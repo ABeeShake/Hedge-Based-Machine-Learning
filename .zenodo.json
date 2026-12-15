@@ -1,0 +1,21 @@
+{
+  "title": "HBML: Hedging-Based Machine Learning for personalized CGM glucose forecasting (code)",
+  "upload_type": "software",
+  "description": "Simulation engine (Engine v2.3), online aggregation library, statistical evaluation suite and post-review analyses for the article 'Personalized Real-Time Blood Glucose Prediction via Hedging-Based Machine Learning'. The engine forecasts and analysis outputs are archived separately on Zenodo (doi:10.5281/zenodo.25109389). Analysis plans are registered on OSF (doi:10.17605/OSF.IO/E4FQM, doi:10.17605/OSF.IO/WC2TX).",
+  "license": "MIT",
+  "creators": [
+    {"name": "Devarajan, Abhishek", "orcid": "0000-0002-4607-6460", "affiliation": "University of California, Los Angeles"},
+    {"name": "Shen, Judong", "affiliation": "Merck & Co., Inc."},
+    {"name": "Johnson, Michael", "affiliation": "Merck & Co., Inc."},
+    {"name": "Mehrotra, Devan V.", "affiliation": "Merck & Co., Inc."},
+    {"name": "Zhou, Hua", "affiliation": "University of California, Los Angeles"},
+    {"name": "Zhou, Jin", "affiliation": "University of California, Los Angeles"},
+    {"name": "Dai, Xiaowu", "affiliation": "University of California, Los Angeles"}
+  ],
+  "keywords": ["continuous glucose monitoring", "glucose forecasting", "online learning", "prediction with expert advice", "type 1 diabetes"],
+  "related_identifiers": [
+    {"identifier": "10.5281/zenodo.25109389", "relation": "isSupplementedBy", "resource_type": "dataset"},
+    {"identifier": "10.17605/OSF.IO/E4FQM", "relation": "isDocumentedBy"},
+    {"identifier": "10.17605/OSF.IO/WC2TX", "relation": "isDocumentedBy"}
+  ]
+}

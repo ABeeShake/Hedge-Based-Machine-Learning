@@ -258,6 +258,15 @@ analyses on cached v2.2 forecasts: `HBML_EVAL_ENGINE=2.2 python -m analysis.eval
 
 ---
 
+## Citation
+
+Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub shows it as "Cite this repository"). For the
+journal submission, each tagged GitHub release is archived on Zenodo through the GitHub–Zenodo integration,
+which reads [.zenodo.json](.zenodo.json) and mints a versioned software DOI; cite that DOI together with the
+forecast archive ([doi:10.5281/zenodo.25109389](https://doi.org/10.5281/zenodo.25109389)).
+
+---
+
 ## License
 
 This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
