@@ -1,0 +1,15 @@
+cohort,episodes,n_episodes,n_evaluable,low_runs,merged,duration_qualified,left_censored,onsets,end_unassessable
+weinstock,registered,2446,2074,3901,3104,2614,168,,
+weinstock,consensus,2580,2192,,,,797,3377,728
+cgmacros,registered,50,22,83,77,50,0,,
+cgmacros,consensus,50,21,,,,0,50,0
+hall,registered,348,253,601,503,364,16,,
+hall,consensus,355,265,,,,33,388,45
+dubosson,registered,30,21,32,32,31,1,,
+dubosson,consensus,30,21,,,,1,31,0
+azt1d,registered,485,463,763,705,496,11,,
+azt1d,consensus,491,468,,,,16,507,15
+ohiot1dm,registered,438,415,624,577,457,19,,
+ohiot1dm,consensus,446,423,,,,20,466,30
+brist1d,registered,1415,1382,2216,2076,1429,14,,
+brist1d,consensus,1417,1381,,,,18,1435,63
