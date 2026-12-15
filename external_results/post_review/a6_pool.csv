@@ -1,0 +1,8 @@
+expert,in_compact_pool
+ARIMA,True
+ETS,True
+NHITS,True
+NODE,True
+XGBoost,True
+Persistence,False
+RunningMean,True
