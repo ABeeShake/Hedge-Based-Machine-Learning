@@ -35,8 +35,9 @@ reader can enter the pipeline at any stage (see [Reproducing Results](#reproduci
 
 The engine forecasts (`Outputs/`, 94 GB uncompressed) are not part of this repository. They are archived on
 Zenodo, [doi:10.5281/zenodo.25109389](https://doi.org/10.5281/zenodo.25109389), as one `outputs_<folder>.tar.gz`
-per folder of `Outputs/` (about 27 GB in total) with a `SHA256SUMS.txt`; the OhioT1DM forecasts are included
-with the approval of the data owners. To rebuild stage 3 from it,
+per folder of `Outputs/` (about 27 GB in total) with a `SHA256SUMS.txt`, under a CC BY-NC 4.0 licence.
+Observed glucose values can be reconstructed from the forecasts and losses, so each cohort's files stay subject
+to the terms of its source dataset, and using the OhioT1DM outputs requires your own OhioT1DM data use agreement. To rebuild stage 3 from it,
 unpack the tarballs into `Outputs/` in the repository root (`for f in outputs_*.tar.gz; do tar -xzf "$f"; done`
 from inside `Outputs/`) after checking `sha256sum -c SHA256SUMS.txt`, then run `make paper`. Stage 4 and the
 CSV-only parts of stage 3 run from the locked CSVs that are committed here, which is what `make check` uses.
@@ -255,6 +256,15 @@ analyses on cached v2.2 forecasts: `HBML_EVAL_ENGINE=2.2 python -m analysis.eval
   forecast was issued. Bridging keeps 97% of Weinstock N-HITS forecasts (requiring a whole window inside one
   segment would keep only 57-77%), and fewer than 3% of kept forecasts have an input window more than half bridged.
   CGMacros is already a gap-free 5-minute grid. `analysis/analyze_segments.py` reports gaps, segments and coverage.
+
+---
+
+## Citation
+
+Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub shows it as "Cite this repository"). For the
+journal submission, each tagged GitHub release is archived on Zenodo through the GitHub–Zenodo integration,
+which reads [.zenodo.json](.zenodo.json) and mints a versioned software DOI; cite that DOI together with the
+forecast archive ([doi:10.5281/zenodo.25109389](https://doi.org/10.5281/zenodo.25109389)).
 
 ---
 

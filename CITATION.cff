@@ -1,0 +1,65 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the article below and the software release you used."
+title: "HBML: Hedging-Based Machine Learning for personalized CGM glucose forecasting"
+type: software
+license: MIT
+repository-code: "https://github.com/ABeeShake/Hedge-Based-Machine-Learning"
+authors:
+  - family-names: Devarajan
+    given-names: Abhishek
+    orcid: "https://orcid.org/0000-0002-4607-6460"
+    affiliation: "Department of Statistics and Data Science, University of California, Los Angeles"
+  - family-names: Shen
+    given-names: Judong
+    affiliation: "Merck & Co., Inc."
+  - family-names: Johnson
+    given-names: Michael
+    affiliation: "Merck & Co., Inc."
+  - family-names: Mehrotra
+    given-names: Devan V.
+    affiliation: "Merck & Co., Inc."
+  - family-names: Zhou
+    given-names: Hua
+    affiliation: "University of California, Los Angeles"
+  - family-names: Zhou
+    given-names: Jin
+    affiliation: "University of California, Los Angeles"
+  - family-names: Dai
+    given-names: Xiaowu
+    affiliation: "University of California, Los Angeles"
+keywords:
+  - continuous glucose monitoring
+  - glucose forecasting
+  - online learning
+  - prediction with expert advice
+  - type 1 diabetes
+references:
+  - type: dataset
+    title: "Glucose forecasts and analysis outputs for HBML"
+    authors:
+      - family-names: Devarajan
+        given-names: Abhishek
+    doi: "10.5281/zenodo.25109389"
+    publisher:
+      name: Zenodo
+    year: 2026
+preferred-citation:
+  type: article
+  title: "Personalized Real-Time Blood Glucose Prediction via Hedging-Based Machine Learning"
+  authors:
+    - family-names: Devarajan
+      given-names: Abhishek
+    - family-names: Shen
+      given-names: Judong
+    - family-names: Johnson
+      given-names: Michael
+    - family-names: Mehrotra
+      given-names: Devan V.
+    - family-names: Zhou
+      given-names: Hua
+    - family-names: Zhou
+      given-names: Jin
+    - family-names: Dai
+      given-names: Xiaowu
+  status: submitted
+  year: 2026
