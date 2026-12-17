@@ -34,10 +34,10 @@ reader can enter the pipeline at any stage (see [Reproducing Results](#reproduci
 | 4. Manuscript outputs | `manuscript/generate_results_macros.py`, `manuscript/generate_post_review_outputs.py`, figure scripts, `manuscript/check_macros.py` | the CSVs from stage 3 | LaTeX macros and tables, figures in `overleaf/` |
 
 The engine forecasts (`Outputs/`, 94 GB uncompressed) are not part of this repository. They are archived on
-Zenodo, [doi:10.5281/zenodo.25109389](https://doi.org/10.5281/zenodo.25109389), as one `outputs_<folder>.tar.gz`
+Zenodo, [doi:10.5281/zenodo.25109388](https://doi.org/10.5281/zenodo.25109388), as one `outputs_<folder>.tar.gz`
 per folder of `Outputs/` (about 27 GB in total) with a `SHA256SUMS.txt`, under a CC BY-NC 4.0 licence.
-Observed glucose values can be reconstructed from the forecasts and losses, so each cohort's files stay subject
-to the terms of its source dataset, and using the OhioT1DM outputs requires your own OhioT1DM data use agreement. To rebuild stage 3 from it,
+The OhioT1DM and Weinstock 2016 forecasts are shared with the written permission of their data providers; the
+non-commercial terms follow the MetaboNet licence. The DOI above always resolves to the latest version of the archive. To rebuild stage 3 from it,
 unpack the tarballs into `Outputs/` in the repository root (`for f in outputs_*.tar.gz; do tar -xzf "$f"; done`
 from inside `Outputs/`) after checking `sha256sum -c SHA256SUMS.txt`, then run `make paper`. Stage 4 and the
 CSV-only parts of stage 3 run from the locked CSVs that are committed here, which is what `make check` uses.
@@ -264,7 +264,7 @@ analyses on cached v2.2 forecasts: `HBML_EVAL_ENGINE=2.2 python -m analysis.eval
 Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub shows it as "Cite this repository"). For the
 journal submission, each tagged GitHub release is archived on Zenodo through the GitHub–Zenodo integration,
 which reads [.zenodo.json](.zenodo.json) and mints a versioned software DOI; cite that DOI together with the
-forecast archive ([doi:10.5281/zenodo.25109389](https://doi.org/10.5281/zenodo.25109389)).
+forecast archive ([doi:10.5281/zenodo.25109388](https://doi.org/10.5281/zenodo.25109388)).
 
 ---
 
